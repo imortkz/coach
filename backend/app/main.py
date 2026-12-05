@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.auth.routes import UserRead, router as auth_router
+from app.coach.routes import router as coach_router
 from app.database import close_db, init_db
 from app.exercises.routes import router as exercises_router
 from app.programs.routes import router as programs_router
@@ -64,6 +65,7 @@ app.include_router(exercises_router, prefix="/api")
 app.include_router(programs_router, prefix="/api")
 app.include_router(workouts_router, prefix="/api")
 app.include_router(settings_router, prefix="/api")
+app.include_router(coach_router, prefix="/api")
 
 
 @app.get("/api/auth/me", response_model=UserRead, tags=["auth"])

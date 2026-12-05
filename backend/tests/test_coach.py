@@ -1,0 +1,522 @@
+"""Coach tests — the Anthropic client is always mocked, no network."""
+
+import json
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+import pytest_asyncio
+
+from app import config
+from app.coach import llm
+from app.coach.models import CoachMessage, CoachReview, Usage
+from app.config import DEV_USER_ID
+from app.exercises.models import Exercise
+from app.programs.models import Program, ProgramExercise, ProgramSet
+from app.workouts.models import Setting, Workout, WorkoutSet
+
+USAGE = Usage(input_tokens=1200, output_tokens=60, cache_read=900)
+
+
+class FakeLLM:
+    """Replaces llm.generate; records prompts and returns queued results."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.queue: list = []
+
+    def push(self, data, usage=USAGE):
+        self.queue.append(llm.LLMResult(data=data, usage=usage) if data is not None else None)
+
+    async def __call__(self, system, user_text, tool, max_tokens=600):
+        self.calls.append({"system": system, "ctx": json.loads(user_text), "tool": tool["name"]})
+        return self.queue.pop(0) if self.queue else None
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
+    fake = FakeLLM()
+    monkeypatch.setattr(llm, "generate", fake)
+    return fake
+
+
+@pytest_asyncio.fixture
+async def bench(db):
+    ex = Exercise(name="Bench Press", muscle_group="Chest", equipment="Barbell")
+    await ex.insert()
+    return ex
+
+
+@pytest_asyncio.fixture
+async def assisted(db):
+    ex = Exercise(name="Assisted Pull-up", muscle_group="Back", equipment="Machine", is_assisted=True)
+    await ex.insert()
+    return ex
+
+
+@pytest_asyncio.fixture
+async def curl(db):
+    ex = Exercise(name="Curl", muscle_group="Arms", equipment="Dumbbell")
+    await ex.insert()
+    return ex
+
+
+def _pe(ex, order, group=None):
+    return ProgramExercise(
+        exercise_id=ex.id,
+        exercise_name=ex.name,
+        exercise_equipment=ex.equipment,
+        superset_group=group,
+        order=order,
+        sets=[ProgramSet(set_number=1, target_reps=8, target_weight_kg=60.0)],
+    )
+
+
+def _ws(ex, n, weight, reps, rpe=None, group=None, at=None):
+    return WorkoutSet(
+        exercise_id=ex.id,
+        exercise_name=ex.name,
+        exercise_equipment=ex.equipment,
+        superset_group=group,
+        set_number=n,
+        weight_kg=weight,
+        reps=reps,
+        rpe=rpe,
+        logged_at=at or datetime.now(timezone.utc),
+    )
+
+
+@pytest_asyncio.fixture
+async def program(test_user, bench, curl):
+    p = Program(user_id=test_user.id, name="Push", exercises=[_pe(bench, 1), _pe(curl, 2, "A")])
+    await p.insert()
+    return p
+
+
+@pytest_asyncio.fixture
+async def workout(test_user, program, bench):
+    """Active workout with two bench sets logged."""
+    now = datetime.now(timezone.utc)
+    w = Workout(
+        user_id=test_user.id,
+        program_id=program.id,
+        program_version=program.current_version,
+        started_at=now - timedelta(minutes=10),
+        sets=[
+            _ws(bench, 1, 60.0, 8, rpe=7, at=now - timedelta(minutes=6)),
+            _ws(bench, 2, 60.0, 6, rpe=10, at=now - timedelta(minutes=2)),
+        ],
+    )
+    await w.insert()
+    return w
+
+
+def tip_req(w, ex):
+    return {"exercise_id": ex.id, "last_set_id": w.sets[-1].id}
+
+
+SAY = {"silent": False, "kind": "tip", "text": "Reps dropped, keep 60 kg."}
+
+
+class TestStatusAndDisabled:
+    async def test_status_disabled_without_key(self, client, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
+        assert (await client.get("/api/coach/status")).json() == {"enabled": False}
+
+    async def test_status_enabled_with_key(self, client, fake_llm):
+        assert (await client.get("/api/coach/status")).json() == {"enabled": True}
+
+    async def test_everything_204_without_key(self, client, workout, bench, program, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 204
+        assert (await client.get(f"/api/coach/pre-workout?program_id={program.id}")).status_code == 204
+        workout.completed_at = datetime.now(timezone.utc)
+        await workout.save()
+        assert (await client.post(f"/api/coach/workouts/{workout.id}/review")).status_code == 204
+        assert await CoachMessage.find_all().count() == 0
+
+    async def test_workout_api_untouched_without_key(self, client, program, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
+        assert (await client.post("/api/workouts", json={"program_id": program.id})).status_code == 201
+
+
+class TestTip:
+    async def test_tip_saved_and_returned(self, client, fake_llm, workout, bench):
+        fake_llm.push(SAY)
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 200
+        body = r.json()
+        assert body["text"] == SAY["text"] and body["kind"] == "tip" and body["options"] == []
+        saved = await CoachMessage.get(body["id"])
+        assert saved.usage.cache_read == 900 and saved.last_set_id == workout.sets[-1].id
+
+    async def test_silent_is_204_and_not_saved(self, client, fake_llm, workout, bench):
+        fake_llm.push({"silent": True})
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 204
+        assert await CoachMessage.find_all().count() == 0
+
+    async def test_same_set_is_idempotent(self, client, fake_llm, workout, bench):
+        fake_llm.push(SAY)
+        a = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        b = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert a.json()["id"] == b.json()["id"] and len(fake_llm.calls) == 1
+
+    async def test_limit_per_workout(self, client, fake_llm, workout, bench, monkeypatch):
+        monkeypatch.setattr(config, "COACH_MAX_TIPS_PER_WORKOUT", 2)
+        for i in range(3):
+            workout.sets.append(_ws(bench, 3 + i, 60.0, 6))
+            await workout.save()
+            fake_llm.push({**SAY, "text": f"tip {i}"})
+        codes = []
+        for _ in range(3):
+            r = await client.post(
+                f"/api/coach/workouts/{workout.id}/tip",
+                json={"exercise_id": bench.id, "last_set_id": workout.sets[len(codes) + 2].id},
+            )
+            codes.append(r.status_code)
+        assert codes == [200, 200, 204]
+        assert len(fake_llm.calls) == 2  # no model call once the limit is hit
+
+    async def test_api_error_is_204_and_workout_intact(self, client, fake_llm, workout, bench):
+        fake_llm.push(None)  # generate() returns None on any API failure/timeout
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 204
+        assert len((await Workout.get(workout.id)).sets) == 2
+
+    async def test_question_needs_two_options_and_actions_are_sanitized(self, client, fake_llm, workout, bench):
+        fake_llm.push({
+            "silent": False, "kind": "question", "text": "How did that feel?",
+            "options": [
+                {"label": "Heavy", "action": {"type": "prefill", "exercise_id": bench.id, "weight_kg": 57.5, "reps": 6}},
+                {"label": "Fine", "action": {"type": "prefill", "exercise_id": bench.id, "weight_kg": 200.0}},
+            ],
+        })
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        body = r.json()
+        assert body["kind"] == "question"
+        assert body["options"][0]["action"] == {"type": "prefill", "exercise_id": bench.id, "weight_kg": 57.5, "reps": 6}
+        assert body["options"][1]["action"] is None  # absurd weight dropped, label kept
+
+    async def test_question_with_one_option_degrades_to_tip(self, client, fake_llm, workout, bench):
+        fake_llm.push({"silent": False, "kind": "question", "text": "Ok?", "options": [{"label": "Yes"}]})
+        body = (await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))).json()
+        assert body["kind"] == "tip" and body["options"] == []
+
+    async def test_unknown_set_404_and_finished_workout_204(self, client, fake_llm, workout, bench):
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json={"exercise_id": bench.id, "last_set_id": "nope"})
+        assert r.status_code == 404
+        workout.completed_at = datetime.now(timezone.utc)
+        await workout.save()
+        assert (await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))).status_code == 204
+
+    async def test_target_required(self, client, fake_llm, workout):
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json={"last_set_id": "x"})
+        assert r.status_code == 422
+
+
+class TestIsolation:
+    async def test_other_users_workout_is_404(self, client, fake_llm, bench):
+        others = Workout(user_id="someone-else", sets=[_ws(bench, 1, 50.0, 8)])
+        await others.insert()
+        assert (await client.post(f"/api/coach/workouts/{others.id}/tip", json=tip_req(others, bench))).status_code == 404
+        assert (await client.get(f"/api/coach/workouts/{others.id}/messages")).status_code == 404
+        assert (await client.get(f"/api/coach/workouts/{others.id}/review")).status_code == 404
+        assert (await client.post(f"/api/coach/workouts/{others.id}/review")).status_code == 404
+        assert (await client.put(f"/api/coach/workouts/{others.id}/review/feel", json={"feel": "ok"})).status_code == 404
+
+    async def test_other_users_message_and_program(self, client, fake_llm, db):
+        m = CoachMessage(user_id="someone-else", workout_id="w", kind="tip", role="coach", text="hi")
+        await m.insert()
+        assert (await client.post(f"/api/coach/messages/{m.id}/reply", json={"text": "x"})).status_code == 404
+        p = Program(user_id="someone-else", name="X", exercises=[])
+        await p.insert()
+        assert (await client.get(f"/api/coach/pre-workout?program_id={p.id}")).status_code == 404
+
+    async def test_usage_counts_only_own(self, client, fake_llm, db):
+        await CoachMessage(user_id="someone-else", kind="tip", role="coach", text="x", usage=USAGE).insert()
+        await CoachMessage(user_id=DEV_USER_ID, kind="tip", role="coach", text="x", usage=USAGE).insert()
+        total = (await client.get("/api/coach/usage")).json()["total"]
+        assert total["calls"] == 1 and total["input_tokens"] == 1200
+
+
+class TestContext:
+    async def test_prompt_has_suggestion_history_language_feel_and_owner_answers(
+        self, client, fake_llm, test_user, program, bench, workout
+    ):
+        # earlier completed session -> rule-based suggestion (all sets hit 8 reps -> +2.5 kg)
+        past = Workout(
+            user_id=test_user.id, program_id=program.id, program_version=1,
+            started_at=datetime.now(timezone.utc) - timedelta(days=3),
+            completed_at=datetime.now(timezone.utc) - timedelta(days=3),
+            sets=[_ws(bench, 1, 60.0, 8, rpe=8), _ws(bench, 2, 60.0, 8, rpe=8)],
+        )
+        await past.insert()
+        await Setting(user_id=test_user.id, key="language", value="ru").insert()
+        await CoachReview(user_id=test_user.id, workout_id=past.id, bullets=[], feel="drained").insert()
+        asked = CoachMessage(user_id=test_user.id, workout_id=workout.id, kind="question", role="coach",
+                             text="Heavy?", options=[], created_at=datetime.now(timezone.utc) - timedelta(minutes=5))
+        await asked.insert()
+        await CoachMessage(user_id=test_user.id, workout_id=workout.id, kind="reply", role="user",
+                           text="left shoulder twinges").insert()
+        fake_llm.push({"silent": True})
+        await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+
+        call = fake_llm.calls[0]
+        ctx = call["ctx"]
+        assert ctx["language"] == "ru"
+        assert ctx["recent_feel"] == ["drained"]
+        focus = ctx["focus"]["exercises"][0]
+        assert focus["rule_based_suggestion"]["type"] == "weight"
+        assert focus["rule_based_suggestion"]["suggested_weight_kg"] == 62.5
+        assert focus["increment_kg"] == 2.5 and focus["is_assisted"] is False
+        assert len(focus["history_last_sessions"]) == 1  # past session only, not the active one
+        assert [s["rpe"] for s in ctx["workout_sets_so_far"]] == [7, 10]
+        assert any("shoulder" in m["text"] for m in ctx["coach_messages_this_workout"])
+        assert ctx["plan"][0]["exercise"] == "Bench Press"
+        assert "SILENCE IS THE DEFAULT" in call["system"]
+
+    async def test_assisted_exercise_flag(self, client, fake_llm, test_user, assisted):
+        p = Program(user_id=test_user.id, name="Pull", exercises=[_pe(assisted, 1)])
+        await p.insert()
+        w = Workout(user_id=test_user.id, program_id=p.id, program_version=1, sets=[_ws(assisted, 1, 40.0, 8)])
+        await w.insert()
+        fake_llm.push({"silent": True})
+        await client.post(f"/api/coach/workouts/{w.id}/tip", json=tip_req(w, assisted))
+        focus = fake_llm.calls[0]["ctx"]["focus"]["exercises"][0]
+        assert focus["is_assisted"] is True and focus["increment_kg"] == 2.5
+
+    async def test_superset_collects_all_members(self, client, fake_llm, test_user, bench, curl):
+        p = Program(user_id=test_user.id, name="Arms", exercises=[_pe(bench, 1, "A"), _pe(curl, 2, "A")])
+        await p.insert()
+        now = datetime.now(timezone.utc)
+        w = Workout(user_id=test_user.id, program_id=p.id, program_version=1, sets=[
+            _ws(bench, 1, 60.0, 8, group="A", at=now - timedelta(minutes=3)),
+            _ws(curl, 1, 14.0, 10, group="A", at=now - timedelta(minutes=2)),
+        ])
+        await w.insert()
+        fake_llm.push({"silent": True})
+        await client.post(f"/api/coach/workouts/{w.id}/tip", json={"superset_group": "A", "last_set_id": w.sets[-1].id})
+        focus = fake_llm.calls[0]["ctx"]["focus"]
+        assert focus["superset_group"] == "A"
+        assert {e["exercise_id"] for e in focus["exercises"]} == {bench.id, curl.id}
+        assert [e["increment_kg"] for e in focus["exercises"] if e["exercise_id"] == curl.id] == [2.0]
+
+    async def test_old_program_version_plan_is_used(self, client, fake_llm, test_user, bench, workout, program):
+        from app.programs.models import ProgramVersion
+        old = ProgramVersion(version=1, name="Push v1", exercises=[_pe(bench, 1)])
+        program.versions = [old]
+        program.current_version = 2
+        program.exercises = []
+        await program.save()
+        workout.program_version = 1
+        await workout.save()
+        fake_llm.push({"silent": True})
+        await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert fake_llm.calls[0]["ctx"]["plan"][0]["exercise"] == "Bench Press"
+
+
+class TestReply:
+    async def _question(self, client, fake_llm, workout, bench):
+        fake_llm.push({
+            "silent": False, "kind": "question", "text": "Too heavy?",
+            "options": [{"label": "Yes", "action": {"type": "prefill", "exercise_id": bench.id, "weight_kg": 57.5}},
+                        {"label": "No"}],
+        })
+        return (await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))).json()
+
+    async def test_option_reply(self, client, fake_llm, workout, bench):
+        q = await self._question(client, fake_llm, workout, bench)
+        r = await client.post(f"/api/coach/messages/{q['id']}/reply", json={"option_index": 0})
+        assert r.status_code == 200
+        assert r.json()["reply"]["text"] == "Yes" and r.json()["coach_reply"] is None
+        assert (await CoachMessage.get(q["id"])).chosen_option == 0
+        assert len(fake_llm.calls) == 1  # option replies cost no model call
+        again = await client.post(f"/api/coach/messages/{q['id']}/reply", json={"option_index": 1})
+        assert again.status_code == 409
+        out_of_range = await client.post(f"/api/coach/messages/{q['id']}/reply", json={"option_index": 5})
+        assert out_of_range.status_code in (409, 422)
+
+    async def test_text_reply_gets_short_coach_answer(self, client, fake_llm, workout, bench):
+        q = await self._question(client, fake_llm, workout, bench)
+        fake_llm.push({"silent": False, "kind": "tip", "text": "Then drop to 57.5 and stop if it hurts."})
+        r = await client.post(f"/api/coach/messages/{q['id']}/reply", json={"text": "shoulder hurts"})
+        body = r.json()
+        assert body["reply"]["role"] == "user" and body["reply"]["text"] == "shoulder hurts"
+        assert body["coach_reply"]["kind"] == "reply" and body["coach_reply"]["role"] == "coach"
+        assert fake_llm.calls[1]["ctx"]["owner_reply"] == "shoulder hurts"
+        assert "REPLY TO THE OWNER" in fake_llm.calls[1]["system"]
+        msgs = (await client.get(f"/api/coach/workouts/{workout.id}/messages")).json()
+        assert [m["role"] for m in msgs] == ["coach", "user", "coach"]
+
+    async def test_text_reply_silent_coach(self, client, fake_llm, workout, bench):
+        q = await self._question(client, fake_llm, workout, bench)
+        fake_llm.push({"silent": True})
+        body = (await client.post(f"/api/coach/messages/{q['id']}/reply", json={"text": "ok"})).json()
+        assert body["coach_reply"] is None
+
+    async def test_reply_validation(self, client, fake_llm, workout, bench):
+        q = await self._question(client, fake_llm, workout, bench)
+        assert (await client.post(f"/api/coach/messages/{q['id']}/reply", json={})).status_code == 422
+        assert (await client.post(f"/api/coach/messages/{q['id']}/reply", json={"text": "a", "option_index": 0})).status_code == 422
+
+
+class TestReview:
+    @pytest_asyncio.fixture
+    async def done(self, workout):
+        workout.completed_at = datetime.now(timezone.utc)
+        await workout.save()
+        return workout
+
+    REVIEW = {"bullets": [
+        {"type": "good", "text": "Bench volume up."},
+        {"type": "warn", "text": "RPE 10 on the last set."},
+        {"type": "next", "text": "Stay at 60 kg."},
+    ]}
+
+    async def test_review_created_and_idempotent(self, client, fake_llm, done):
+        fake_llm.push(self.REVIEW)
+        a = await client.post(f"/api/coach/workouts/{done.id}/review")
+        assert a.status_code == 200
+        assert [b["type"] for b in a.json()["bullets"]] == ["good", "warn", "next"]
+        assert a.json()["feel"] is None
+        b = await client.post(f"/api/coach/workouts/{done.id}/review")
+        assert b.json()["id"] == a.json()["id"] and len(fake_llm.calls) == 1
+        assert (await client.get(f"/api/coach/workouts/{done.id}/review")).json()["id"] == a.json()["id"]
+        assert await CoachReview.find_all().count() == 1
+
+    async def test_review_context_has_next_time_suggestion(self, client, fake_llm, done):
+        fake_llm.push(self.REVIEW)
+        await client.post(f"/api/coach/workouts/{done.id}/review")
+        ctx = fake_llm.calls[0]["ctx"]
+        assert "rule_based_next_time" in ctx and ctx["duration_min"] == 10
+        assert "POST-WORKOUT REVIEW" in fake_llm.calls[0]["system"]
+
+    async def test_review_requires_finished_workout(self, client, fake_llm, workout):
+        assert (await client.post(f"/api/coach/workouts/{workout.id}/review")).status_code == 409
+
+    async def test_review_failure_is_204_and_retryable(self, client, fake_llm, done):
+        fake_llm.push(None)
+        assert (await client.post(f"/api/coach/workouts/{done.id}/review")).status_code == 204
+        fake_llm.push({"bullets": [{"type": "good", "text": "only one"}]})
+        assert (await client.post(f"/api/coach/workouts/{done.id}/review")).status_code == 204
+        fake_llm.push(self.REVIEW)
+        assert (await client.post(f"/api/coach/workouts/{done.id}/review")).status_code == 200
+
+    async def test_feel_saved_and_used_later(self, client, fake_llm, done):
+        fake_llm.push(self.REVIEW)
+        await client.post(f"/api/coach/workouts/{done.id}/review")
+        r = await client.put(f"/api/coach/workouts/{done.id}/review/feel", json={"feel": "more"})
+        assert r.json()["feel"] == "more"
+        assert (await client.put(f"/api/coach/workouts/{done.id}/review/feel", json={"feel": "bad"})).status_code == 422
+        # next workout's tip sees it
+        w2 = Workout(user_id=DEV_USER_ID, sets=[_ws(Exercise(name="x", muscle_group="m", equipment="Barbell"), 1, 50.0, 5)])
+        await w2.insert()
+        fake_llm.push({"silent": True})
+        await client.post(f"/api/coach/workouts/{w2.id}/tip", json={"exercise_id": w2.sets[0].exercise_id, "last_set_id": w2.sets[0].id})
+        assert fake_llm.calls[-1]["ctx"]["recent_feel"] == ["more"]
+
+    async def test_feel_without_review_404(self, client, fake_llm, done):
+        assert (await client.put(f"/api/coach/workouts/{done.id}/review/feel", json={"feel": "ok"})).status_code == 404
+
+
+class TestPreWorkout:
+    async def _past(self, test_user, program, bench):
+        w = Workout(user_id=test_user.id, program_id=program.id, program_version=1,
+                    completed_at=datetime.now(timezone.utc) - timedelta(days=2),
+                    sets=[_ws(bench, 1, 60.0, 8)])
+        await w.insert()
+        return w
+
+    async def test_no_history_204(self, client, fake_llm, program):
+        assert (await client.get(f"/api/coach/pre-workout?program_id={program.id}")).status_code == 204
+        assert fake_llm.calls == []
+
+    async def test_note_cached_until_new_workout(self, client, fake_llm, test_user, program, bench):
+        past = await self._past(test_user, program, bench)
+        fake_llm.push({"silent": False, "kind": "tip", "text": "Last time RPE 10 on bench; start at 60."})
+        a = await client.get(f"/api/coach/pre-workout?program_id={program.id}")
+        b = await client.get(f"/api/coach/pre-workout?program_id={program.id}")
+        assert a.status_code == 200 and a.json()["kind"] == "pre_workout" and a.json()["workout_id"] is None
+        assert a.json()["id"] == b.json()["id"] and len(fake_llm.calls) == 1
+        # a newer finished workout invalidates the cache
+        newer = Workout(user_id=test_user.id, program_id=program.id, completed_at=datetime.now(timezone.utc), sets=[_ws(bench, 1, 62.5, 8)])
+        await newer.insert()
+        fake_llm.push({"silent": False, "kind": "tip", "text": "Nice, 62.5 again."})
+        c = await client.get(f"/api/coach/pre-workout?program_id={program.id}")
+        assert c.json()["id"] != a.json()["id"] and past.id != newer.id
+
+    async def test_silent_is_cached_as_nothing(self, client, fake_llm, test_user, program, bench):
+        await self._past(test_user, program, bench)
+        fake_llm.push({"silent": True})
+        assert (await client.get(f"/api/coach/pre-workout?program_id={program.id}")).status_code == 204
+        assert (await client.get(f"/api/coach/pre-workout?program_id={program.id}")).status_code == 204
+        assert len(fake_llm.calls) == 1
+
+
+class TestUsage:
+    async def test_usage_sums_messages_and_reviews(self, client, fake_llm, test_user):
+        await CoachMessage(user_id=test_user.id, kind="tip", role="coach", text="a", usage=USAGE).insert()
+        await CoachMessage(user_id=test_user.id, kind="question", role="coach", text="b", usage=USAGE).insert()
+        await CoachMessage(user_id=test_user.id, kind="reply", role="user", text="c").insert()
+        await CoachReview(user_id=test_user.id, workout_id="w", bullets=[], usage=Usage(input_tokens=2000, output_tokens=150)).insert()
+        old = CoachMessage(user_id=test_user.id, kind="tip", role="coach", text="old", usage=USAGE,
+                           created_at=datetime.now(timezone.utc) - timedelta(days=60))
+        await old.insert()
+        data = (await client.get("/api/coach/usage?days=30")).json()
+        assert data["total"] == {"calls": 3, "input_tokens": 4400, "output_tokens": 270, "cache_read": 1800, "cache_creation": 0}
+        assert set(data["by_kind"]) == {"tip", "question", "review"}
+
+
+class TestLLMWrapper:
+    """llm.generate against a fake Anthropic client."""
+
+    def _client(self, behavior):
+        calls = []
+
+        async def create(**kwargs):
+            calls.append(kwargs)
+            return behavior()
+
+        return SimpleNamespace(messages=SimpleNamespace(create=create)), calls
+
+    async def test_request_shape_and_usage(self, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
+        block = SimpleNamespace(type="tool_use", name="coach_say", input={"silent": True})
+        resp = SimpleNamespace(
+            content=[block],
+            usage=SimpleNamespace(input_tokens=10, output_tokens=5, cache_read_input_tokens=7, cache_creation_input_tokens=3),
+        )
+        fake, calls = self._client(lambda: resp)
+        monkeypatch.setattr(llm, "_get_client", lambda: fake)
+        from app.coach.prompts import TIP_TOOL
+        result = await llm.generate("SYS", "{}", TIP_TOOL)
+        assert result.data == {"silent": True}
+        assert result.usage == Usage(input_tokens=10, output_tokens=5, cache_read=7, cache_creation=3)
+        kw = calls[0]
+        assert kw["model"] == config.COACH_MODEL
+        assert kw["system"][0]["cache_control"] == {"type": "ephemeral"}
+        assert kw["tool_choice"] == {"type": "tool", "name": "coach_say"}
+
+    async def test_errors_and_timeouts_return_none(self, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
+        from app.coach.prompts import TIP_TOOL
+
+        def boom():
+            raise TimeoutError("slow")
+
+        fake, _ = self._client(boom)
+        monkeypatch.setattr(llm, "_get_client", lambda: fake)
+        assert await llm.generate("S", "{}", TIP_TOOL) is None
+
+        fake, _ = self._client(lambda: SimpleNamespace(content=[], usage=None))
+        monkeypatch.setattr(llm, "_get_client", lambda: fake)
+        assert await llm.generate("S", "{}", TIP_TOOL) is None
+
+    async def test_disabled_makes_no_client(self, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
+        monkeypatch.setattr(llm, "_get_client", lambda: (_ for _ in ()).throw(AssertionError("client built")))
+        from app.coach.prompts import TIP_TOOL
+        assert await llm.generate("S", "{}", TIP_TOOL) is None
