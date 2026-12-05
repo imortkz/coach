@@ -173,6 +173,9 @@ export default {
     move_down: 'Ниже',
     remove_exercise_title: 'Удалить упражнение',
     remove_set_title: 'Удалить подход',
+    link_pair: '+ связать',
+    in_pair: 'в паре · разорвать',
+    link_aligned: 'Число подходов различалось — выровнено до {n} (последний подход продублирован).',
   },
   summary: {
     title: 'Тренировка завершена',

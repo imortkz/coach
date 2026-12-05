@@ -413,3 +413,98 @@ describe('ProgramEditView — superset block reordering', () => {
     expect(superset.findAll('button[title="Remove exercise"]')[0].text()).toBe('Delete')
   })
 })
+
+describe('ProgramEditView — link and unlink supersets', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  function withSets(entry: ReturnType<typeof programExercise>, count: number): ReturnType<typeof programExercise> {
+    return {
+      ...entry,
+      sets: Array.from({ length: count }, (_, i) => ({
+        set_number: i + 1, target_reps: 8 + i, target_weight_kg: 10 * (i + 1), is_warmup: false,
+      })) as never,
+    }
+  }
+
+  it('offers a link control between every pair of neighbouring blocks only', async () => {
+    const { wrapper } = await mountReorderFixture([
+      programExercise('A', 1, null), programExercise('B', 2, null), programExercise('C', 3, 'g'), programExercise('D', 4, 'g'),
+    ])
+    expect(wrapper.findAll('[data-testid="link-blocks"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="unlink-block"]')).toHaveLength(1)
+  })
+
+  it('links two single exercises into one superset under a shared group', async () => {
+    const { wrapper, updateProgram } = await mountReorderFixture([
+      programExercise('A', 1, null), programExercise('B', 2, null), programExercise('C', 3, null),
+    ])
+    await wrapper.findAll('[data-testid="link-blocks"]')[0].trigger('click')
+
+    expect(wrapper.findAll('[data-testid="superset-block"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="exercise-block"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="block-label"]').map((label) => label.text())).toEqual(['A1', 'A2', '1'])
+    expect(wrapper.find('[data-testid="link-notice"]').exists()).toBe(false)
+
+    await saveProgram(wrapper)
+    const payload = updateProgram.mock.calls[0][1]
+    expect(payload.exercises.map((e) => e.exercise_id)).toEqual(['A', 'B', 'C'])
+    expect(payload.exercises[0].superset_group).toBeTruthy()
+    expect(payload.exercises[1].superset_group).toBe(payload.exercises[0].superset_group)
+    expect(payload.exercises[2].superset_group).toBeNull()
+  })
+
+  it('aligns unequal set counts to the larger one by repeating the last set, and tells the user', async () => {
+    const { wrapper, updateProgram } = await mountReorderFixture([
+      withSets(programExercise('A', 1, null), 3), withSets(programExercise('B', 2, null), 1),
+    ])
+    await wrapper.find('[data-testid="link-blocks"]').trigger('click')
+
+    expect(wrapper.find('[data-testid="link-notice"]').text()).toContain('3')
+    await saveProgram(wrapper)
+    const [a, b] = updateProgram.mock.calls[0][1].exercises
+    expect(a.sets).toHaveLength(3)
+    expect(b.sets).toHaveLength(3)
+    // B had one set (8 × 10 kg): the padding repeats it.
+    expect(b.sets.map((s) => [s.target_reps, s.target_weight_kg])).toEqual([[8, 10], [8, 10], [8, 10]])
+    // A is untouched.
+    expect(a.sets.map((s) => s.target_reps)).toEqual([8, 9, 10])
+  })
+
+  it('links a single exercise into an existing superset and merges two supersets', async () => {
+    const joined = await mountReorderFixture([
+      programExercise('A', 1, 'g1'), programExercise('B', 2, 'g1'), programExercise('C', 3, null),
+    ])
+    await joined.wrapper.find('[data-testid="link-blocks"]').trigger('click')
+    await saveProgram(joined.wrapper)
+    const joinedGroups = joined.updateProgram.mock.calls[0][1].exercises.map((e) => e.superset_group)
+    expect(new Set(joinedGroups).size).toBe(1)
+    expect(joinedGroups[0]).toBe('g1')
+
+    const merged = await mountReorderFixture([
+      programExercise('A', 1, 'g1'), programExercise('B', 2, 'g1'), programExercise('C', 3, 'g2'), programExercise('D', 4, 'g2'),
+    ])
+    await merged.wrapper.find('[data-testid="link-blocks"]').trigger('click')
+    expect(merged.wrapper.findAll('[data-testid="superset-block"]')).toHaveLength(1)
+    await saveProgram(merged.wrapper)
+    expect(new Set(merged.updateProgram.mock.calls[0][1].exercises.map((e) => e.superset_group)).size).toBe(1)
+  })
+
+  it('unlinks a superset: members become standalone and keep their sets and order', async () => {
+    const { wrapper, updateProgram } = await mountReorderFixture([
+      withSets(programExercise('A', 1, 'g1'), 2), withSets(programExercise('B', 2, 'g1'), 2), programExercise('C', 3, null),
+    ])
+    await wrapper.find('[data-testid="unlink-block"]').trigger('click')
+
+    expect(wrapper.findAll('[data-testid="superset-block"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="exercise-block"]')).toHaveLength(3)
+    expect(wrapper.findAll('[data-testid="link-blocks"]')).toHaveLength(2)
+
+    await saveProgram(wrapper)
+    const payload = updateProgram.mock.calls[0][1]
+    expect(payload.exercises.map((e) => [e.exercise_id, e.superset_group])).toEqual([['A', null], ['B', null], ['C', null]])
+    expect(payload.exercises[0].sets).toHaveLength(2)
+    expect(payload.exercises[1].sets).toHaveLength(2)
+  })
+})

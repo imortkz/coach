@@ -173,6 +173,9 @@ export default {
     move_down: 'Move down',
     remove_exercise_title: 'Remove exercise',
     remove_set_title: 'Remove set',
+    link_pair: '+ link',
+    in_pair: 'paired · unlink',
+    link_aligned: 'Set counts differed — both aligned to {n} sets (last set duplicated).',
   },
   summary: {
     title: 'Workout Complete',
