@@ -484,7 +484,7 @@ class TestLLMWrapper:
 
     async def test_request_shape_and_usage(self, monkeypatch):
         monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
-        block = SimpleNamespace(type="tool_use", name="coach_say", input={"silent": True})
+        block = SimpleNamespace(type="text", text='{"silent": true}')
         resp = SimpleNamespace(
             content=[block],
             usage=SimpleNamespace(input_tokens=10, output_tokens=5, cache_read_input_tokens=7, cache_creation_input_tokens=3),
@@ -498,7 +498,19 @@ class TestLLMWrapper:
         kw = calls[0]
         assert kw["model"] == config.COACH_MODEL
         assert kw["system"][0]["cache_control"] == {"type": "ephemeral"}
-        assert kw["tool_choice"] == {"type": "tool", "name": "coach_say"}
+        # Sonnet 5.5 rejects forced tool use: the shape goes through structured outputs.
+        assert "tool_choice" not in kw and "tools" not in kw
+        fmt = kw["output_config"]["format"]
+        assert fmt["type"] == "json_schema" and fmt["schema"]["additionalProperties"] is False
+
+    async def test_non_json_text_returns_none(self, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
+        from app.coach.prompts import TIP_TOOL
+
+        resp = SimpleNamespace(content=[SimpleNamespace(type="text", text="not json")], usage=SimpleNamespace())
+        fake, _ = self._client(lambda: resp)
+        monkeypatch.setattr(llm, "_get_client", lambda: fake)
+        assert await llm.generate("S", "{}", TIP_TOOL) is None
 
     async def test_errors_and_timeouts_return_none(self, monkeypatch):
         monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")

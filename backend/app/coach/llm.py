@@ -1,6 +1,7 @@
 """Thin wrapper around the Anthropic API. Any failure returns None — the coach
 must never break a workout."""
 
+import json
 import logging
 from dataclasses import dataclass
 
@@ -36,8 +37,19 @@ class LLMResult:
     usage: Usage
 
 
-async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 600) -> LLMResult | None:
-    """Call the model forcing `tool`; return its input dict + usage, or None on any error."""
+def _output_schema(tool: dict) -> dict:
+    """Structured-output schema for `tool`. Sonnet/Opus 5.5 reject forced tool use
+    (tool_choice any/tool -> 400), so the answer shape is enforced via
+    output_config.format instead; unsupported keywords (minItems/maxItems) are
+    moved into descriptions by the SDK and re-checked by the routes."""
+    from anthropic import transform_schema
+
+    return transform_schema(tool["input_schema"])
+
+
+async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 1500) -> LLMResult | None:
+    """Ask the model for a JSON object shaped like `tool`'s input schema; return it
+    + usage, or None on any error."""
     if not is_enabled():
         return None
     try:
@@ -46,15 +58,15 @@ async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 60
             max_tokens=max_tokens,
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": user_text}],
-            tools=[tool],
-            tool_choice={"type": "tool", "name": tool["name"]},
+            output_config={"format": {"type": "json_schema", "schema": _output_schema(tool)}},
         )
-        block = next(
-            (b for b in response.content if getattr(b, "type", None) == "tool_use" and b.name == tool["name"]),
-            None,
-        )
-        if block is None or not isinstance(block.input, dict):
-            logger.warning("coach: model returned no tool_use block")
+        text = next((b.text for b in response.content if getattr(b, "type", None) == "text"), None)
+        try:
+            data = json.loads(text) if text else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            logger.warning("coach: model returned no JSON object (stop_reason=%s)", getattr(response, "stop_reason", None))
             return None
         u = response.usage
         usage = Usage(
@@ -63,7 +75,7 @@ async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 60
             cache_read=getattr(u, "cache_read_input_tokens", 0) or 0,
             cache_creation=getattr(u, "cache_creation_input_tokens", 0) or 0,
         )
-        return LLMResult(data=block.input, usage=usage)
+        return LLMResult(data=data, usage=usage)
     except Exception as exc:  # noqa: BLE001 — timeouts, API errors, bad payloads
         # Log only the exception type: never the key or request body.
         logger.warning("coach: model call failed (%s)", type(exc).__name__)
