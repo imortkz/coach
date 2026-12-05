@@ -111,4 +111,13 @@ describe('topExercises', () => {
     const ws = [workout('d1', '2026-12-01T00:00:00Z', [set('a', 1, 1), set('b', 1, 1), set('b', 1, 1), set('c', 1, 1, true)]), workout('d1', '2026-12-02T00:00:00Z', [set('b', 1, 1), set('a', 1, 1)])]
     expect(topExercises(ws, 2).map((e) => [e.exerciseId, e.sets])).toEqual([['b', 3], ['a', 2]])
   })
+
+  it('treats a lower weight as the record for assisted exercises', () => {
+    const mk = (w: number, r = 8) =>
+      ({ id: String(w), workout_id: 'w', exercise_id: 'gr', set_number: 1, weight_kg: w, reps: r, is_warmup: false, logged_at: '', rpe: null, rest_seconds: null }) as WorkoutSet
+    const assisted = new Set(['gr'])
+    expect(findRecords([mk(30), mk(25)], { gr: 27.5 }, assisted)).toEqual([{ exerciseId: 'gr', weight: 25, reps: 8, previous: 27.5 }])
+    expect(findRecords([mk(30), mk(35)], { gr: 27.5 }, assisted)).toEqual([])
+    expect(findRecords([mk(35)], { gr: 27.5 })).toHaveLength(1)
+  })
 })

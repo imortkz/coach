@@ -38,28 +38,38 @@ export interface RecordHit {
   previous: number
 }
 
-// Heaviest working set per exercise (ties: more reps).
-export function bestSets(sets: WorkoutSet[]): Map<string, { weight: number; reps: number | null }> {
+// Best working set per exercise (ties: more reps). Heaviest wins, except for
+// assisted exercises, where less assistance (a lower weight) is the better set.
+export function bestSets(
+  sets: WorkoutSet[],
+  assisted: ReadonlySet<string> = new Set(),
+): Map<string, { weight: number; reps: number | null }> {
   const best = new Map<string, { weight: number; reps: number | null }>()
   for (const s of sets) {
     if (s.is_warmup || s.weight_kg === null || s.reps === null) continue
     const cur = best.get(s.exercise_id)
-    if (!cur || s.weight_kg > cur.weight || (s.weight_kg === cur.weight && s.reps > (cur.reps ?? 0))) {
+    const better = assisted.has(s.exercise_id) ? s.weight_kg < (cur?.weight ?? Infinity) : s.weight_kg > (cur?.weight ?? -Infinity)
+    if (!cur || better || (s.weight_kg === cur.weight && s.reps > (cur.reps ?? 0))) {
       best.set(s.exercise_id, { weight: s.weight_kg, reps: s.reps })
     }
   }
   return best
 }
 
-// Records of this workout: heavier than the best earlier working set of the same
-// exercise. An exercise with no earlier sessions is not a record, it is a first.
-// Same comparison as the report's personal records (heaviest weight wins).
-export function findRecords(sets: WorkoutSet[], priorBest: Record<string, number | null>): RecordHit[] {
+// Records of this workout: better than the best earlier working set of the same
+// exercise (heavier; for assisted exercises, less assistance). An exercise with
+// no earlier sessions is not a record, it is a first.
+export function findRecords(
+  sets: WorkoutSet[],
+  priorBest: Record<string, number | null>,
+  assisted: ReadonlySet<string> = new Set(),
+): RecordHit[] {
   const hits: RecordHit[] = []
-  for (const [exerciseId, best] of bestSets(sets)) {
+  for (const [exerciseId, best] of bestSets(sets, assisted)) {
     const prior = priorBest[exerciseId]
     if (prior === null || prior === undefined) continue
-    if (best.weight > prior) hits.push({ exerciseId, weight: best.weight, reps: best.reps, previous: prior })
+    const improved = assisted.has(exerciseId) ? best.weight < prior : best.weight > prior
+    if (improved) hits.push({ exerciseId, weight: best.weight, reps: best.reps, previous: prior })
   }
   return hits
 }
