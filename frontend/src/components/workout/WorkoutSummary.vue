@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useWorkoutSummary } from '@/composables/useWorkoutSummary'
+import { parseUtc } from '@/lib/workoutStats'
+import CoachReviewSlot from './CoachReviewSlot.vue'
 import type { Workout } from '@/types'
 
 const { t } = useI18n()
@@ -8,93 +11,105 @@ const { t } = useI18n()
 const props = defineProps<{
   workout: Workout
   programName: string
+  exerciseNames: Record<string, string>
+  saving?: boolean
 }>()
 
+// Shown before the workout is completed: "Save" confirms, "Back" returns to the
+// workout untouched. Nothing is written until confirm.
 const emit = defineEmits<{
   confirm: []
   cancel: []
 }>()
 
+const { load, volume, setCount, volumeDelta, records } = useWorkoutSummary(toRef(props, 'workout'))
+onMounted(load)
+
 const durationText = computed(() => {
   if (!props.workout.started_at) return '--'
-  const raw = props.workout.started_at
-  const start = new Date(raw.endsWith('Z') ? raw : raw + 'Z').getTime()
-  const now = Date.now()
-  const totalMins = Math.floor((now - start) / 60000)
+  const totalMins = Math.max(0, Math.floor((Date.now() - parseUtc(props.workout.started_at).getTime()) / 60000))
   if (totalMins < 60) return `${totalMins} ${t('summary.min_short')}`
-  const hrs = Math.floor(totalMins / 60)
-  const mins = totalMins % 60
-  return `${hrs}${t('summary.hours_short')} ${mins}${t('summary.mins_short')}`
-})
-
-// Unique exercises with at least one logged set
-const exerciseCount = computed(() => {
-  const ids = new Set(props.workout.sets.map((s) => s.exercise_id))
-  return ids.size
-})
-
-const totalSets = computed(() => props.workout.sets.length)
-
-const totalVolume = computed(() => {
-  let vol = 0
-  for (const s of props.workout.sets) {
-    if (s.weight_kg !== null && s.reps !== null) {
-      vol += s.weight_kg * s.reps
-    }
-  }
-  return vol
+  return `${Math.floor(totalMins / 60)}${t('summary.hours_short')} ${totalMins % 60}${t('summary.mins_short')}`
 })
 
 const volumeDisplay = computed(() => {
-  if (totalVolume.value >= 1000) {
-    return `${(totalVolume.value / 1000).toFixed(1)}${t('summary.kg_thousand')}`
-  }
-  return `${totalVolume.value.toLocaleString()} ${t('summary.kg')}`
+  if (volume.value >= 1000) return `${(volume.value / 1000).toFixed(1)} ${t('summary.tons')}`
+  return `${Math.round(volume.value)} ${t('summary.kg')}`
 })
+
+const deltaText = computed(() => {
+  const d = volumeDelta.value
+  if (d === null) return '—'
+  return `${d > 0 ? '+' : ''}${d}%`
+})
+const deltaClass = computed(() => {
+  const d = volumeDelta.value
+  if (d === null || d === 0) return 'text-tx'
+  return d > 0 ? 'text-ok' : 'text-warn'
+})
+
+function recordName(id: string): string {
+  return props.exerciseNames[id] ?? id
+}
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-    <div class="bg-s1 rounded-2xl shadow-xl max-w-sm w-full mx-4 overflow-hidden">
-      <!-- Header -->
-      <div class="px-6 pt-6 pb-4">
-        <h2 class="text-xl font-bold text-tx">{{ t('summary.title') }}</h2>
-        <p class="text-sm text-mu mt-1">{{ programName }}</p>
-      </div>
+  <div class="fixed inset-0 z-[60] bg-bg overflow-y-auto" data-testid="workout-summary">
+    <div class="max-w-md mx-auto px-5 pt-6 pb-40">
+      <p class="text-acct text-sm font-semibold">{{ t('summary.ready') }}</p>
+      <h2 class="text-2xl font-bold text-tx mt-1">{{ programName }} · {{ durationText }}</h2>
 
-      <!-- Stats grid -->
-      <div class="px-6 pb-6 grid grid-cols-2 gap-4">
-        <div class="bg-s2 rounded-lg p-3">
-          <p class="text-2xl font-bold text-tx">{{ durationText }}</p>
-          <p class="text-xs text-mu mt-0.5">{{ t('summary.duration') }}</p>
+      <div class="mt-4 grid grid-cols-3 gap-2">
+        <div class="rounded-2xl bg-s1 border border-line p-3">
+          <div class="text-xl font-bold text-tx" data-testid="summary-sets">{{ setCount }}</div>
+          <div class="text-[11px] text-mu">{{ t('summary.sets_label', setCount) }}</div>
         </div>
-        <div class="bg-s2 rounded-lg p-3">
-          <p class="text-2xl font-bold text-tx">{{ exerciseCount }}</p>
-          <p class="text-xs text-mu mt-0.5">{{ t('summary.exercises_label', exerciseCount) }}</p>
+        <div class="rounded-2xl bg-s1 border border-line p-3">
+          <div class="text-xl font-bold text-tx" data-testid="summary-volume">{{ volumeDisplay }}</div>
+          <div class="text-[11px] text-mu">{{ t('summary.volume') }}</div>
         </div>
-        <div class="bg-s2 rounded-lg p-3">
-          <p class="text-2xl font-bold text-tx">{{ totalSets }}</p>
-          <p class="text-xs text-mu mt-0.5">{{ t('summary.sets_label', totalSets) }}</p>
-        </div>
-        <div class="bg-s2 rounded-lg p-3">
-          <p class="text-2xl font-bold text-tx">{{ volumeDisplay }}</p>
-          <p class="text-xs text-mu mt-0.5">{{ t('summary.volume') }}</p>
+        <div class="rounded-2xl bg-s1 border border-line p-3">
+          <div class="text-xl font-bold" :class="deltaClass" data-testid="summary-delta">{{ deltaText }}</div>
+          <div class="text-[11px] text-mu">{{ t('summary.vs_previous') }}</div>
         </div>
       </div>
 
-      <!-- Actions -->
-      <div class="px-6 pb-6 flex gap-3">
+      <div
+        v-for="rec in records"
+        :key="rec.exerciseId"
+        data-testid="summary-record"
+        class="mt-3 rounded-2xl bg-acc/10 border border-acc/40 px-4 py-3 flex items-center gap-3"
+      >
+        <span class="w-9 h-9 shrink-0 rounded-full bg-acc text-black flex items-center justify-center font-bold">★</span>
+        <div class="text-sm text-tx">
+          <b>{{ t('summary.record') }}:</b> {{ recordName(rec.exerciseId) }} {{ rec.weight }}{{ rec.reps !== null ? ` × ${rec.reps}` : '' }}
+          <span class="text-mu">— {{ t('summary.was', { n: rec.previous }) }}</span>
+        </div>
+      </div>
+
+      <!-- AI coach review lands here (later PR) -->
+      <CoachReviewSlot class="mt-3" />
+    </div>
+
+    <div class="fixed bottom-0 inset-x-0 bg-bg/95 border-t border-line pb-[env(safe-area-inset-bottom)]">
+      <div class="max-w-md mx-auto px-5 py-3 flex gap-3">
         <button
-          class="flex-1 px-4 py-3 text-sm font-medium text-tx bg-s2 rounded-lg hover:bg-s3 transition-colors"
+          type="button"
+          data-testid="summary-cancel"
+          class="flex-1 h-12 text-sm font-semibold text-tx bg-s2 rounded-2xl hover:bg-s3 transition-colors"
+          :disabled="saving"
           @click="emit('cancel')"
         >
           {{ t('summary.keep_going') }}
         </button>
         <button
-          class="flex-1 px-4 py-3 text-sm font-medium text-bg bg-ok rounded-lg hover:opacity-90 transition-colors"
+          type="button"
+          data-testid="summary-confirm"
+          class="flex-1 h-12 text-sm font-bold text-black bg-acc rounded-2xl hover:opacity-90 transition-opacity disabled:opacity-60"
+          :disabled="saving"
           @click="emit('confirm')"
         >
-          {{ t('summary.finish') }}
+          {{ saving ? t('workout.finishing') : t('summary.finish') }}
         </button>
       </div>
     </div>
