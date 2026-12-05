@@ -4,8 +4,9 @@ import type { Exercise, WorkoutSet, ProgramSet, PreFillSet, SuggestionInfo } fro
 import { useI18n } from 'vue-i18n'
 import { useWorkoutsStore } from '@/stores/workouts'
 import { useDisplayName } from '@/composables/useDisplayName'
-import { buildSetRows } from '@/composables/useSetRows'
-import SetRow from './SetRow.vue'
+import { buildSetRows, firstOpenRow, setLabels, setProgress } from '@/composables/useSetRows'
+import { useSetDraft, recommendationFor, lastTimeSummary, type DraftSource } from '@/composables/useSetDraft'
+import SetEntry from './SetEntry.vue'
 
 const { t } = useI18n()
 const { displayName } = useDisplayName()
@@ -17,9 +18,11 @@ const props = withDefaults(defineProps<{
   preFillSets: PreFillSet[]
   extraSetNumbers?: number[]
   skippedTemplateSets?: Set<string>
+  position?: { n: number; total: number } | null
 }>(), {
   extraSetNumbers: () => [],
   skippedTemplateSets: () => new Set<string>(),
+  position: null,
 })
 
 const emit = defineEmits<{
@@ -27,14 +30,13 @@ const emit = defineEmits<{
   setLogged: []
   deleteSet: [setId: string]
   removeExtra: [exerciseId: string, setNumber: number]
-  removeExercise: [exerciseId: string]
   removeTemplate: [payload: { exerciseId: string; setNumber: number }]
 }>()
 
 const workoutsStore = useWorkoutsStore()
-const showRemoveConfirm = ref(false)
-const showMenu = ref(false)
 const showGif = ref(false)
+const selectedSetNumber = ref<number | null>(null)
+const submitting = ref(false)
 
 const setRows = computed(() => buildSetRows({
   exerciseId: props.exercise.id,
@@ -45,142 +47,127 @@ const setRows = computed(() => buildSetRows({
   skippedTemplateSets: props.skippedTemplateSets,
 }))
 
+const labels = computed(() => setLabels(setRows.value, t('workout.warmup_short')))
+
 // Suggestion for this exercise from the store
 const exerciseSuggestion = computed<SuggestionInfo | null>(() => {
   return workoutsStore.suggestions[props.exercise.id] ?? null
 })
 
-// Determine which set number should show the suggestion indicator (first uncompleted non-warmup set)
+// The suggestion sits on the first uncompleted non-warmup set
 const suggestionSetNumber = computed<number | null>(() => {
   if (!exerciseSuggestion.value) return null
-  for (const row of setRows.value) {
-    if (!row.isWarmup && !row.loggedSet) {
-      return row.setNumber
-    }
-  }
-  return null
+  return setRows.value.find((row) => !row.isWarmup && !row.loggedSet)?.setNumber ?? null
 })
 
-async function handleComplete(payload: {
-  exercise_id: string
-  set_number: number
-  weight_kg: number | null
-  reps: number | null
-  is_warmup: boolean
-}) {
-  try {
-    await workoutsStore.logSet(payload)
-    emit('setLogged')
-  } catch {
-    // error is set in store
+// The row in focus: a tapped one, otherwise the first set not yet logged.
+const activeRow = computed(() => {
+  const selected = setRows.value.find((row) => row.setNumber === selectedSetNumber.value)
+  return selected ?? firstOpenRow(setRows.value)
+})
+
+const draftSource = computed<DraftSource | null>(() => activeRow.value && {
+  exerciseId: props.exercise.id,
+  row: activeRow.value,
+  suggestion: exerciseSuggestion.value,
+  showSuggestion: activeRow.value.setNumber === suggestionSetNumber.value,
+})
+
+const draft = useSetDraft(draftSource)
+const isEditing = computed(() => activeRow.value?.loggedSet != null)
+const recommendation = computed(() => recommendationFor(draftSource.value, props.exercise.is_assisted, t))
+const lastTime = computed(() => lastTimeSummary(props.preFillSets))
+
+const secondary = computed<'delete' | 'skip' | 'remove' | null>(() => {
+  const row = activeRow.value
+  if (!row) return null
+  if (row.loggedSet) return 'delete'
+  return row.isExtra ? 'remove' : 'skip'
+})
+
+function displayed(row: (typeof setRows.value)[number]) {
+  if (row.setNumber === activeRow.value?.setNumber) {
+    return { weight: draft.weight.value, reps: draft.reps.value, rpe: draft.rpe.value }
+  }
+  if (row.loggedSet) return { weight: row.loggedSet.weight_kg, reps: row.loggedSet.reps, rpe: row.loggedSet.rpe }
+  return {
+    weight: row.preFillSet?.weight_kg ?? row.templateSet?.target_weight_kg ?? null,
+    reps: row.preFillSet?.reps ?? row.templateSet?.target_reps ?? null,
+    rpe: null,
   }
 }
 
-async function handleUpdate(payload: { setId: string; weight_kg: number | null; reps: number | null; rpe: number | null }) {
+async function handleRecord() {
+  const row = activeRow.value
+  if (!row || submitting.value) return
+  submitting.value = true
   try {
-    await workoutsStore.updateSet(payload.setId, {
-      weight_kg: payload.weight_kg,
-      reps: payload.reps,
-      rpe: payload.rpe,
-    })
+    if (row.loggedSet) {
+      await workoutsStore.updateSet(row.loggedSet.id, {
+        weight_kg: draft.weight.value,
+        reps: draft.reps.value,
+        rpe: draft.rpe.value,
+      })
+    } else {
+      await workoutsStore.logSet({
+        exercise_id: props.exercise.id,
+        set_number: row.setNumber,
+        weight_kg: draft.weight.value,
+        reps: draft.reps.value,
+        is_warmup: row.isWarmup,
+        rpe: row.showRpe ? draft.rpe.value : null,
+      })
+      emit('setLogged')
+    }
+    selectedSetNumber.value = null
   } catch {
     // error is set in store
+  } finally {
+    submitting.value = false
   }
 }
 
-function handleDeleteSet(setId: string) {
-  emit('deleteSet', setId)
-}
-
-function handleRemoveExtra(setNumber: number) {
-  emit('removeExtra', props.exercise.id, setNumber)
-}
-
-function handleRemoveTemplate(payload: { exerciseId: string; setNumber: number }) {
-  emit('removeTemplate', payload)
-}
-
-function handleAddSet() {
-  emit('addSet', props.exercise.id)
-}
-
-function handleRemoveClick() {
-  showMenu.value = false
-  showRemoveConfirm.value = true
-}
-
-function confirmRemove() {
-  showRemoveConfirm.value = false
-  emit('removeExercise', props.exercise.id)
-}
-
-function cancelRemove() {
-  showRemoveConfirm.value = false
+function handleSecondary() {
+  const row = activeRow.value
+  if (!row) return
+  selectedSetNumber.value = null
+  if (row.loggedSet) emit('deleteSet', row.loggedSet.id)
+  else if (row.isExtra) emit('removeExtra', props.exercise.id, row.setNumber)
+  else emit('removeTemplate', { exerciseId: props.exercise.id, setNumber: row.setNumber })
 }
 </script>
 
 <template>
-  <div class="border border-line rounded-lg overflow-hidden">
+  <div class="flex-1 flex flex-col">
     <!-- Exercise header -->
-    <div class="px-4 py-3 bg-s2/60 border-b border-line flex items-center justify-between">
-      <div>
-        <h3 class="font-semibold text-tx">{{ displayName(exercise) }}</h3>
-        <p class="text-xs text-mu mt-0.5">{{ t('muscle_groups.' + exercise.muscle_group) }} &middot; {{ exercise.equipment }}</p>
+    <div class="flex justify-between items-start gap-3">
+      <div class="min-w-0">
+        <div class="text-[11px] text-mu uppercase tracking-wider">
+          <template v-if="position">{{ t('workout.block_of', { n: position.n, total: position.total }) }} · </template>{{ t('muscle_groups.' + exercise.muscle_group) }} · {{ exercise.equipment }}
+        </div>
+        <h2 class="text-2xl font-bold mt-1 text-tx">{{ displayName(exercise) }}</h2>
       </div>
-      <div class="flex items-center gap-1">
       <!-- How-to (demo gif) button — only when a demo gif exists -->
       <button
         v-if="exercise.gif_url"
         data-testid="how-to-btn"
-        class="flex items-center gap-1 h-8 px-2 text-xs font-medium rounded-lg transition-colors"
-        :class="showGif ? 'text-acct bg-acc/15' : 'text-mu hover:text-tx hover:bg-acc/10'"
+        class="w-11 h-11 shrink-0 rounded-full flex items-center justify-center transition-colors"
+        :class="showGif ? 'text-acct bg-acc/15' : 'bg-s2 text-mu hover:text-tx'"
         :aria-pressed="showGif"
         :title="t('exercises.how_to')"
+        :aria-label="t('exercises.how_to')"
         @click="showGif = !showGif"
       >
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
             d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
           <circle cx="12" cy="12" r="9" stroke-width="2" />
         </svg>
-        <span>{{ t('exercises.how_to') }}</span>
       </button>
-      <!-- Menu button -->
-      <div class="relative">
-        <button
-          class="w-8 h-8 flex items-center justify-center text-mu hover:text-mu rounded-lg hover:bg-s2 transition-colors"
-          @click="showMenu = !showMenu"
-        >
-          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-            <circle cx="10" cy="4" r="1.5" />
-            <circle cx="10" cy="10" r="1.5" />
-            <circle cx="10" cy="16" r="1.5" />
-          </svg>
-        </button>
-        <!-- Dropdown menu -->
-        <div
-          v-if="showMenu"
-          class="absolute right-0 top-full mt-1 bg-s1 border border-line rounded-lg shadow-lg py-1 z-20 min-w-[160px]"
-        >
-          <button
-            class="w-full text-left px-3 py-2 text-sm text-danger hover:bg-danger/10 transition-colors"
-            @click="handleRemoveClick"
-          >
-            Remove Exercise
-          </button>
-        </div>
-        <!-- Click-away for menu -->
-        <div
-          v-if="showMenu"
-          class="fixed inset-0 z-10"
-          @click="showMenu = false"
-        />
-      </div>
-      </div>
     </div>
 
     <!-- Demo gif (revealed on request) -->
-    <div v-if="showGif && exercise.gif_url" class="px-4 py-3 bg-s2/60 border-b border-line">
+    <div v-if="showGif && exercise.gif_url" class="mt-3 rounded-2xl bg-s2 p-3">
       <img
         data-testid="how-to-gif"
         :src="exercise.gif_url"
@@ -190,68 +177,96 @@ function cancelRemove() {
       />
     </div>
 
-    <!-- Remove confirmation -->
-    <div
-      v-if="showRemoveConfirm"
-      class="px-4 py-3 bg-danger/10 border-b border-danger/30 flex items-center justify-between gap-2"
-    >
-      <p class="text-sm text-danger">Remove exercise and all its sets?</p>
-      <div class="flex items-center gap-2 flex-shrink-0">
-        <button
-          class="px-3 py-1.5 text-xs font-medium text-bg bg-danger rounded-md hover:opacity-90 transition-colors"
-          @click="confirmRemove"
-        >
-          Yes, Remove
-        </button>
-        <button
-          class="px-3 py-1.5 text-xs font-medium text-mu bg-s1 border border-line rounded-md hover:bg-s2 transition-colors"
-          @click="cancelRemove"
-        >
-          No
-        </button>
+    <!-- Sets table -->
+    <div class="mt-4 rounded-2xl bg-s1 border border-line overflow-hidden text-sm">
+      <div class="grid grid-cols-[36px_1fr_1fr_54px_36px] px-3 py-2 text-[11px] text-mu border-b border-line">
+        <span>{{ t('workout.col_set') }}</span>
+        <span>{{ t('workout.col_weight') }}</span>
+        <span>{{ t('workout.col_reps') }}</span>
+        <span>{{ t('workout.col_rpe') }}</span>
+        <span></span>
+      </div>
+      <button
+        v-for="row in setRows"
+        :key="row.setNumber"
+        type="button"
+        :data-testid="`set-row-${row.setNumber}`"
+        :aria-current="row.setNumber === activeRow?.setNumber ? 'true' : undefined"
+        class="grid w-full grid-cols-[36px_1fr_1fr_54px_36px] items-center px-3 min-h-[44px] text-left tabular-nums border-l-2 transition-colors"
+        :class="[
+          row.setNumber === activeRow?.setNumber ? 'bg-acc/10 border-acc' : 'border-transparent',
+          row.loggedSet || row.setNumber === activeRow?.setNumber ? 'text-tx' : 'text-mu/60',
+        ]"
+        @click="selectedSetNumber = row.setNumber"
+      >
+        <span :class="row.setNumber === activeRow?.setNumber ? 'text-acct font-bold' : 'text-mu'">
+          {{ labels.get(row.setNumber) }}
+        </span>
+        <span :class="row.setNumber === activeRow?.setNumber && 'font-semibold'">{{ displayed(row).weight ?? '—' }}</span>
+        <span :class="row.setNumber === activeRow?.setNumber && 'font-semibold'">{{ displayed(row).reps ?? '—' }}</span>
+        <span class="text-mu">{{ displayed(row).rpe ?? (row.loggedSet || row.setNumber === activeRow?.setNumber ? '·' : '') }}</span>
+        <span class="flex items-center justify-end gap-1">
+          <span
+            v-if="setProgress(row, exercise.is_assisted) === 'up'"
+            data-testid="progress-up"
+            class="text-ok text-xs font-bold leading-none"
+          >▲</span>
+          <span
+            v-else-if="setProgress(row, exercise.is_assisted) === 'down'"
+            data-testid="progress-down"
+            class="text-danger text-xs font-bold leading-none"
+          >▼</span>
+          <span v-if="row.loggedSet" class="text-ok">✓</span>
+        </span>
+      </button>
+      <div
+        v-if="lastTime"
+        data-testid="last-time"
+        class="px-3 py-2 text-[11px] text-mu border-t border-line"
+      >
+        {{ t('workout.last_time_full', { sets: lastTime }) }}
       </div>
     </div>
 
-    <!-- Set rows -->
-    <div class="divide-y divide-line">
-      <!-- Column header -->
-      <div class="flex items-center gap-2 px-3 py-1.5 text-xs text-mu font-medium">
-        <div class="w-8 text-center">Set</div>
-        <div class="w-16 text-center">Weight</div>
-        <div class="w-4"></div>
-        <div class="w-1"></div>
-        <div class="w-14 text-center">Reps</div>
-        <div class="ml-auto w-8"></div>
-      </div>
+    <button
+      type="button"
+      data-testid="add-set"
+      class="mt-1 h-11 w-full text-sm text-acct font-medium rounded-xl hover:bg-acc/10 transition-colors"
+      @click="emit('addSet', exercise.id)"
+    >
+      {{ t('workout.add_set') }}
+    </button>
 
-      <SetRow
-        v-for="row in setRows"
-        :key="`${exercise.id}-${row.setNumber}`"
-        :set-number="row.setNumber"
-        :logged-set="row.loggedSet"
-        :template-set="row.templateSet"
-        :pre-fill-set="row.preFillSet"
-        :is-warmup="row.isWarmup"
-        :is-extra="row.isExtra"
-        :exercise-id="exercise.id"
-        :is-assisted="exercise.is_assisted"
-        :suggestion="exerciseSuggestion"
-        :show-suggestion="row.setNumber === suggestionSetNumber"
-        :show-rpe="row.showRpe"
-        @complete="handleComplete"
-        @update="handleUpdate"
-        @delete="handleDeleteSet"
-        @remove-extra="handleRemoveExtra"
-        @remove-template="handleRemoveTemplate"
+    <!-- Entry for the set in focus -->
+    <div v-if="activeRow" class="mt-2">
+      <SetEntry
+        v-model:weight="draft.weight.value"
+        v-model:reps="draft.reps.value"
+        v-model:rpe="draft.rpe.value"
+        :show-rpe="activeRow.showRpe"
+        :recommendation="recommendation"
+        :target-reps="activeRow.templateSet?.target_reps ?? null"
+        :secondary="secondary"
+        @secondary="handleSecondary"
       />
     </div>
+    <p v-else data-testid="all-done" class="mt-4 text-center text-sm font-medium text-ok">
+      ✓ {{ t('workout.all_done') }}
+    </p>
 
-    <!-- Add Set button -->
-    <button
-      class="w-full px-4 py-2.5 text-sm text-acct hover:bg-acc/10 transition-colors border-t border-line font-medium"
-      @click="handleAddSet"
-    >
-      + Add Set
-    </button>
+    <!-- Sticky footer: primary action + block navigation -->
+    <div class="sticky bottom-16 md:bottom-0 mt-auto pt-4 pb-2 bg-bg">
+      <button
+        v-if="activeRow"
+        type="button"
+        data-testid="record-btn"
+        :disabled="submitting"
+        class="h-14 w-full rounded-2xl bg-acc text-black font-bold text-lg flex items-center justify-center disabled:opacity-60"
+        @click="handleRecord"
+      >
+        ✓ {{ isEditing ? t('workout.save_set') : t('workout.log_set') }}
+      </button>
+      <slot name="nav" />
+    </div>
   </div>
 </template>
