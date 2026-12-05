@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style type="text/tailwindcss">
+  @theme {
+    --color-bg: #0B0D10;
+    --color-s1: #14171C;
+    --color-s2: #1C2027;
+    --color-s3: #262B34;
+    --color-line: #2A2F38;
+    --color-tx: #F2F4F7;
+    --color-mu: #8A93A3;
+    --color-acc: #C6F432;
+    --color-acct: #C6F432;
+    --color-coach: #A78BFA;
+    --color-coacht: #A78BFA;
+    --color-ok: #34D399;
+    --color-warn: #FBBF24;
+  }
+</style>
+<style>
+  body{font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;background:#2b2f36;margin:0}
+  .phone{width:390px;height:844px;background:var(--color-bg);border-radius:44px;overflow:hidden;position:relative;border:10px solid #000;box-shadow:0 20px 50px rgba(0,0,0,.5);color:var(--color-tx)}
+  .light{--color-bg:#F4F5F7;--color-s1:#FFFFFF;--color-s2:#EEF0F3;--color-s3:#E3E6EB;--color-line:#E3E6EB;--color-tx:#0F1115;--color-mu:#6B7280;--color-acc:#C6F432;--color-acct:#4D7C0F;--color-coach:#7C3AED;--color-coacht:#6D28D9;--color-ok:#059669;--color-warn:#B45309}
+  .label{font:600 17px system-ui;color:#e5e7eb;margin:0 0 12px 8px}
+  .sub{font:400 13px system-ui;color:#9ca3af;margin:-8px 0 12px 8px;max-width:390px}
+  .num{font-variant-numeric:tabular-nums}
+  .status{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font:600 14px system-ui}
+</style>
+</head>
+<body class="p-10">
+<div class="mb-8 ml-2">
+  <div class="text-white text-3xl font-bold">GymCoach · светлая тема и суперсеты</div>
+  <div class="text-gray-400 text-sm mt-1">Тема: Авто (по системе) / Светлая / Тёмная — в Профиле. Суперсет = 2+ упражнения с общим superset_group (как в #74), раунд = по подходу каждого → отдых.</div>
+</div>
+<div class="grid grid-cols-3 gap-x-12 gap-y-14" style="width:1370px">
+
+<!-- 1 light today -->
+<div>
+<p class="label">1 · Сегодня (светлая)</p>
+<p class="sub">Та же структура. Акцент-заливка остаётся салатовой, текстовый акцент темнее — иначе на белом не читается.</p>
+<div class="phone light">
+  <div class="status"><span>19:40</span><span>●●● ▮</span></div>
+  <div class="px-5 pt-2"><div class="text-mu text-sm">Суббота, 5 декабря</div><div class="text-2xl font-bold mt-0.5">Добрый вечер, Валентин</div></div>
+  <div class="mx-5 mt-4 rounded-3xl bg-acc text-black p-5">
+    <div class="text-xs font-semibold uppercase tracking-wider opacity-70">Следующая по циклу</div>
+    <div class="text-3xl font-extrabold mt-1">День 1</div>
+    <div class="text-sm mt-1 opacity-80">7 упражнений · 2 суперсета · ~65 мин</div>
+    <div class="flex gap-1.5 mt-3 flex-wrap">
+      <span class="text-[11px] px-2 py-0.5 rounded-full bg-black/10">A · Разгибание + Сгибание ног</span>
+      <span class="text-[11px] px-2 py-0.5 rounded-full bg-black/10">Жим лёжа</span>
+      <span class="text-[11px] px-2 py-0.5 rounded-full bg-black/10">+4</span>
+    </div>
+    <div class="mt-4 h-12 rounded-2xl bg-black text-acc font-bold flex items-center justify-center">▶  Начать тренировку</div>
+  </div>
+  <div class="mx-5 mt-3 rounded-2xl bg-s1 border border-line p-4 shadow-sm">
+    <div class="flex items-center gap-2 text-coacht text-xs font-semibold"><span class="w-5 h-5 rounded-full bg-coach/15 flex items-center justify-center text-[10px]">AI</span> ПЕРЕД ТРЕНИРОВКОЙ</div>
+    <div class="text-sm mt-2 leading-snug">В прошлый раз на жиме лёжа 4-й подход был RPE 10 и 8 повторов вместо 12. Предлагаю начать рабочие с <b>75 кг</b>.</div>
+    <div class="flex gap-2 mt-3"><span class="text-xs px-3 py-1.5 rounded-full bg-coach/10 text-coacht font-medium">Принять</span><span class="text-xs px-3 py-1.5 rounded-full bg-s2 text-mu">Оставить 80</span></div>
+  </div>
+  <div class="mx-5 mt-3 grid grid-cols-3 gap-2">
+    <div class="rounded-2xl bg-s1 border border-line p-3"><div class="text-xl font-bold num">2</div><div class="text-[11px] text-mu">трен. на неделе</div></div>
+    <div class="rounded-2xl bg-s1 border border-line p-3"><div class="text-xl font-bold num">15 д</div><div class="text-[11px] text-mu">с прошлой</div></div>
+    <div class="rounded-2xl bg-s1 border border-line p-3"><div class="text-xl font-bold num text-ok">+6%</div><div class="text-[11px] text-mu">объём / мес</div></div>
+  </div>
+  <div class="mx-5 mt-3 text-xs text-mu">Другие программы</div>
+  <div class="mx-5 mt-2 flex gap-2">
+    <div class="flex-1 rounded-2xl bg-s1 border border-line p-3"><div class="font-semibold text-sm">День 2</div><div class="text-[11px] text-mu">8 упр · 18 ноя</div></div>
+    <div class="flex-1 rounded-2xl bg-s1 border border-line p-3"><div class="font-semibold text-sm">День 3</div><div class="text-[11px] text-mu">8 упр · 20 ноя</div></div>
+  </div>
+  <div class="absolute bottom-0 inset-x-0 h-20 bg-s1 border-t border-line flex justify-around items-start pt-3 text-[11px]">
+    <div class="flex flex-col items-center text-acct font-semibold"><span class="text-lg leading-none">◉</span>Сегодня</div>
+    <div class="flex flex-col items-center text-mu"><span class="text-lg leading-none">☰</span>Программы</div>
+    <div class="flex flex-col items-center text-mu"><span class="text-lg leading-none">↗</span>Прогресс</div>
+    <div class="flex flex-col items-center text-mu"><span class="text-lg leading-none">◌</span>Профиль</div>
+  </div>
+</div>
+</div>
+
+<!-- 2 superset entry light -->
+<div>
+<p class="label">2 · Суперсет: ввод подхода (светлая)</p>
+<p class="sub">Оба упражнения пары на одном экране. Активное раскрыто, второе свёрнуто. После A1 — сразу A2, без таймера.</p>
+<div class="phone light">
+  <div class="status"><span>8:07</span><span>●●● ▮</span></div>
+  <div class="px-5 flex items-center justify-between">
+    <div class="text-mu text-sm">✕</div>
+    <div class="text-center"><div class="text-sm font-semibold">День 1</div><div class="text-[11px] text-mu num">06:40 · 3 подхода</div></div>
+    <div class="text-sm font-semibold text-acct">Готово</div>
+  </div>
+  <div class="px-5 mt-3 flex gap-1"><div class="h-1 flex-[2] rounded bg-acc"></div><div class="h-1 flex-1 rounded bg-s3"></div><div class="h-1 flex-1 rounded bg-s3"></div><div class="h-1 flex-[2] rounded bg-s3"></div><div class="h-1 flex-1 rounded bg-s3"></div></div>
+
+  <div class="px-5 mt-4 flex items-center gap-2">
+    <span class="px-2 py-0.5 rounded-md bg-tx text-bg text-xs font-bold">СУПЕРСЕТ A</span>
+    <span class="text-xs text-mu">раунд 2 из 4 · ноги</span>
+  </div>
+
+  <!-- A1 collapsed done -->
+  <div class="mx-5 mt-3 rounded-2xl bg-s1 border border-line px-4 py-3 flex items-center gap-3">
+    <span class="w-8 h-8 rounded-full bg-ok/15 text-ok flex items-center justify-center text-xs font-bold">A1</span>
+    <div class="flex-1"><div class="font-semibold text-sm">Разгибание ног в тренажёре</div><div class="text-[11px] text-mu num">Р 40×12 · <b class="text-tx">50×12</b> ✓ · дальше 60×12</div></div>
+  </div>
+  <div class="ml-9 h-3 border-l-2 border-dashed border-s3"></div>
+
+  <!-- A2 active -->
+  <div class="mx-5 rounded-2xl bg-s1 border-2 border-acc p-4 shadow-sm">
+    <div class="flex items-center gap-3">
+      <span class="w-8 h-8 rounded-full bg-acc text-black flex items-center justify-center text-xs font-bold">A2</span>
+      <div class="flex-1"><div class="font-bold">Сгибание ног сидя</div><div class="text-[11px] text-mu">Подход 2 из 4 · прошлый раз 45×12</div></div>
+      <span class="w-8 h-8 rounded-full bg-s2 flex items-center justify-center text-mu text-xs">▷</span>
+    </div>
+    <div class="grid grid-cols-2 gap-3 mt-4">
+      <div class="rounded-xl bg-s2 p-2.5">
+        <div class="text-[11px] text-mu text-center">Вес, кг</div>
+        <div class="flex items-center justify-between mt-1"><span class="w-10 h-10 rounded-lg bg-s1 border border-line flex items-center justify-center text-xl">−</span><span class="text-4xl font-bold num">45</span><span class="w-10 h-10 rounded-lg bg-s1 border border-line flex items-center justify-center text-xl">+</span></div>
+      </div>
+      <div class="rounded-xl bg-s2 p-2.5">
+        <div class="text-[11px] text-mu text-center">Повторы</div>
+        <div class="flex items-center justify-between mt-1"><span class="w-10 h-10 rounded-lg bg-s1 border border-line flex items-center justify-center text-xl">−</span><span class="text-4xl font-bold num">12</span><span class="w-10 h-10 rounded-lg bg-s1 border border-line flex items-center justify-center text-xl">+</span></div>
+      </div>
+    </div>
+    <div class="text-[11px] text-mu mt-3 mb-1.5">RPE</div>
+    <div class="grid grid-cols-5 gap-1.5 text-sm num"><span class="py-2 rounded-lg bg-s2 text-center">6</span><span class="py-2 rounded-lg bg-acc text-black font-bold text-center">7</span><span class="py-2 rounded-lg bg-s2 text-center">8</span><span class="py-2 rounded-lg bg-s2 text-center">9</span><span class="py-2 rounded-lg bg-s2 text-center">10</span></div>
+  </div>
+
+  <!-- circle grid -->
+  <div class="mx-5 mt-3 rounded-2xl bg-s1 border border-line p-3 text-xs num">
+    <div class="grid grid-cols-[34px_1fr_1fr_1fr_1fr] gap-y-1.5 text-center">
+      <span></span><span class="text-mu">Р</span><span class="text-mu">1</span><span class="text-mu">2</span><span class="text-mu">3</span>
+      <span class="text-left font-bold">A1</span><span class="text-ok">40×12</span><span class="text-ok">50×12</span><span class="text-mu">60×12</span><span class="text-mu">65×12</span>
+      <span class="text-left font-bold">A2</span><span class="text-ok">30×12</span><span class="rounded bg-acc/30 font-bold">45×12</span><span class="text-mu">50×12</span><span class="text-mu">50×12</span>
+    </div>
+  </div>
+
+  <div class="absolute bottom-8 inset-x-5">
+    <div class="h-14 rounded-2xl bg-acc text-black font-bold text-lg flex items-center justify-center">✓  Записать A2 → отдых</div>
+    <div class="flex justify-between text-xs text-mu mt-3 px-1"><span>Разбить пару</span><span>Все упражнения</span><span>Жим лёжа ›</span></div>
+  </div>
+</div>
+</div>
+
+<!-- 3 superset rest dark -->
+<div>
+<p class="label">3 · Суперсет: отдых после раунда (тёмная)</p>
+<p class="sub">Отдых только после последнего в раунде. Тренер видит суперсет целиком и спрашивает про неё, а не про каждое упражнение отдельно.</p>
+<div class="phone">
+  <div class="status"><span>8:08</span><span>●●● ▮</span></div>
+  <div class="px-5 flex items-center justify-between">
+    <div class="text-mu text-sm">✕</div>
+    <div class="text-center"><div class="text-sm font-semibold">День 1</div><div class="text-[11px] text-mu num">07:31 · 4 подхода</div></div>
+    <div class="text-sm font-semibold text-acct">Готово</div>
+  </div>
+  <div class="flex flex-col items-center mt-6">
+    <div class="relative w-52 h-52">
+      <svg viewBox="0 0 100 100" class="w-full h-full -rotate-90"><circle cx="50" cy="50" r="45" stroke="#1C2027" stroke-width="6" fill="none"/><circle cx="50" cy="50" r="45" stroke="#C6F432" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="282.7" stroke-dashoffset="70"/></svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center"><div class="text-[11px] text-mu uppercase tracking-widest">Отдых · раунд 2/4</div><div class="text-6xl font-bold num">1:31</div><div class="text-xs text-mu mt-1">из 2:00</div></div>
+    </div>
+    <div class="flex gap-3 mt-4 text-sm"><span class="px-4 py-2 rounded-full bg-s2">−15 с</span><span class="px-4 py-2 rounded-full bg-s2">+30 с</span><span class="px-4 py-2 rounded-full bg-s2 text-acct">Пропустить</span></div>
+    <div class="mt-4 w-[330px] rounded-2xl bg-s1 border border-line px-4 py-3 text-sm">
+      <div class="text-[11px] text-mu mb-1.5">ДАЛЬШЕ · СУПЕРСЕТ A · РАУНД 3</div>
+      <div class="flex justify-between"><span><b>A1</b> Разгибание ног</span><span class="num font-semibold">60 × 12</span></div>
+      <div class="flex justify-between mt-1"><span><b>A2</b> Сгибание ног сидя</span><span class="num font-semibold">50 × 12</span></div>
+    </div>
+  </div>
+  <div class="absolute bottom-6 inset-x-4 rounded-3xl bg-s1 border border-coach/40 p-4 shadow-[0_0_40px_rgba(167,139,250,0.15)]">
+    <div class="flex items-center justify-between"><div class="flex items-center gap-2 text-coacht text-xs font-semibold"><span class="w-6 h-6 rounded-full bg-coach/20 flex items-center justify-center text-[10px]">AI</span>ТРЕНЕР</div><span class="text-mu text-xs">скрыть</span></div>
+    <div class="text-[15px] mt-2 leading-snug">В прошлый раз A2 на 50 кг: 12 → 12 → 10. Начать с <b>47.5</b> в 3-м раунде, чтобы не просесть в 4-м?</div>
+    <div class="grid grid-cols-2 gap-2 mt-3 text-sm"><span class="py-2.5 rounded-xl bg-coach text-black font-semibold text-center">47.5 → в A2</span><span class="py-2.5 rounded-xl bg-s3 text-center">Держу 50</span></div>
+  </div>
+</div>
+</div>
+
+<!-- 4 program editor light -->
+<div>
+<p class="label">4 · Редактор программы: связать в пару</p>
+<p class="sub">Скобка = суперсет (superset_group). Сейчас пары создаются только выбором в пикере; добавляю «связать» между соседями и «разорвать".</p>
+<div class="phone light">
+  <div class="status"><span>21:12</span><span>●●● ▮</span></div>
+  <div class="px-5 flex items-center justify-between"><span class="text-mu text-sm">‹ Программы</span><span class="text-sm font-semibold text-acct">Сохранить</span></div>
+  <div class="px-5 mt-3"><div class="text-2xl font-bold">День 1</div><div class="text-xs text-mu mt-0.5">версия 7 · отдых 2:00 · <span class="underline">изменить</span></div></div>
+
+  <div class="px-4 mt-4 space-y-0 text-sm">
+    <div class="flex">
+      <div class="w-5 mr-2 flex flex-col items-center pt-4"><div class="w-3 flex-1 border-l-[3px] border-t-[3px] border-b-[3px] border-tx rounded-l-md my-1"></div></div>
+      <div class="flex-1 space-y-2">
+        <div class="rounded-2xl bg-s1 border border-line px-3 py-3 flex items-center gap-3"><span class="text-xs font-bold w-6">A1</span><div class="flex-1"><div class="font-medium">Разгибание ног в тренажёре</div><div class="text-[11px] text-mu">Р + 3 × 12</div></div><span class="text-mu">≡</span></div>
+        <div class="flex justify-center"><span class="text-[11px] px-2.5 py-1 rounded-full bg-tx text-bg font-semibold">в паре · разорвать</span></div>
+        <div class="rounded-2xl bg-s1 border border-line px-3 py-3 flex items-center gap-3"><span class="text-xs font-bold w-6">A2</span><div class="flex-1"><div class="font-medium">Сгибание ног сидя</div><div class="text-[11px] text-mu">Р + 3 × 12</div></div><span class="text-mu">≡</span></div>
+      </div>
+    </div>
+    <div class="flex justify-center py-1.5"><span class="text-[11px] px-2.5 py-1 rounded-full border border-dashed border-mu/50 text-mu">+ связать</span></div>
+    <div class="flex"><div class="w-5 mr-2"></div><div class="flex-1 rounded-2xl bg-s1 border border-line px-3 py-3 flex items-center gap-3"><span class="text-xs font-bold w-6 text-mu">3</span><div class="flex-1"><div class="font-medium">Тяга верхнего блока</div><div class="text-[11px] text-mu">Р + 3 × 12</div></div><span class="text-mu">≡</span></div></div>
+    <div class="flex justify-center py-1.5"><span class="text-[11px] px-2.5 py-1 rounded-full border border-dashed border-mu/50 text-mu">+ связать</span></div>
+    <div class="flex"><div class="w-5 mr-2"></div><div class="flex-1 rounded-2xl bg-s1 border border-line px-3 py-3 flex items-center gap-3"><span class="text-xs font-bold w-6 text-mu">4</span><div class="flex-1"><div class="font-medium">Жим штанги лёжа</div><div class="text-[11px] text-mu">Р + 3 × 12</div></div><span class="text-mu">≡</span></div></div>
+    <div class="flex mt-3">
+      <div class="w-5 mr-2 flex flex-col items-center pt-4"><div class="w-3 flex-1 border-l-[3px] border-t-[3px] border-b-[3px] border-tx rounded-l-md my-1"></div></div>
+      <div class="flex-1 space-y-2">
+        <div class="rounded-2xl bg-s1 border border-line px-3 py-3 flex items-center gap-3"><span class="text-xs font-bold w-6">B1</span><div class="flex-1"><div class="font-medium">Разгибание рук на блоке</div><div class="text-[11px] text-mu">Р + 3 × 12</div></div><span class="text-mu">≡</span></div>
+        <div class="flex justify-center"><span class="text-[11px] px-2.5 py-1 rounded-full bg-tx text-bg font-semibold">в паре · разорвать</span></div>
+        <div class="rounded-2xl bg-s1 border border-line px-3 py-3 flex items-center gap-3"><span class="text-xs font-bold w-6">B2</span><div class="flex-1"><div class="font-medium">Молотковые сгибания</div><div class="text-[11px] text-mu">Р + 3 × 12</div></div><span class="text-mu">≡</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="absolute bottom-8 inset-x-5 h-12 rounded-2xl border-2 border-dashed border-line text-mu flex items-center justify-center text-sm">+ Добавить упражнение</div>
+</div>
+</div>
+
+<!-- 5 light rest coach -->
+<div>
+<p class="label">5 · Отдых + тренер (светлая)</p>
+<p class="sub">Для сравнения с тёмной: тот же экран, фиолетовый у тренера остаётся отличимым.</p>
+<div class="phone light">
+  <div class="status"><span>19:52</span><span>●●● ▮</span></div>
+  <div class="px-5 flex items-center justify-between"><div class="text-mu text-sm">✕</div><div class="text-center"><div class="text-sm font-semibold">День 1</div><div class="text-[11px] text-mu num">24:02 · 10 подходов</div></div><div class="text-sm font-semibold text-acct">Готово</div></div>
+  <div class="flex flex-col items-center mt-8">
+    <div class="relative w-56 h-56">
+      <svg viewBox="0 0 100 100" class="w-full h-full -rotate-90"><circle cx="50" cy="50" r="45" stroke="#E3E6EB" stroke-width="6" fill="none"/><circle cx="50" cy="50" r="45" stroke="#9BCB14" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="282.7" stroke-dashoffset="110"/></svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center"><div class="text-[11px] text-mu uppercase tracking-widest">Отдых</div><div class="text-6xl font-bold num">1:13</div><div class="text-xs text-mu mt-1">из 2:00</div></div>
+    </div>
+    <div class="flex gap-3 mt-4 text-sm"><span class="px-4 py-2 rounded-full bg-s1 border border-line">−15 с</span><span class="px-4 py-2 rounded-full bg-s1 border border-line">+30 с</span><span class="px-4 py-2 rounded-full bg-s1 border border-line text-acct font-semibold">Пропустить</span></div>
+    <div class="text-sm text-mu mt-4">Дальше: <span class="text-tx font-semibold">Жим лёжа · подход 3 · 75 × 12</span></div>
+  </div>
+  <div class="absolute bottom-6 inset-x-4 rounded-3xl bg-s1 border border-coach/30 p-4 shadow-lg">
+    <div class="flex items-center justify-between"><div class="flex items-center gap-2 text-coacht text-xs font-semibold"><span class="w-6 h-6 rounded-full bg-coach/15 flex items-center justify-center text-[10px]">AI</span>ТРЕНЕР · ВОПРОС</div><span class="text-mu text-xs">скрыть</span></div>
+    <div class="text-[15px] mt-2 leading-snug">75 × 12 на RPE 8 — запас есть. Третий подход: <b>77.5</b> или держим 75 до конца?</div>
+    <div class="grid grid-cols-2 gap-2 mt-3 text-sm"><span class="py-2.5 rounded-xl bg-coach text-white font-semibold text-center">77.5 → в подход 3</span><span class="py-2.5 rounded-xl bg-s2 text-center">Держу 75</span></div>
+    <div class="flex items-center gap-2 mt-2"><div class="flex-1 h-10 rounded-xl bg-s2 px-3 flex items-center text-sm text-mu">Ответить своими словами…</div><span class="w-10 h-10 rounded-xl bg-s2 flex items-center justify-center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F1115" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></span></div>
+  </div>
+</div>
+</div>
+
+<!-- 6 profile theme -->
+<div>
+<p class="label">6 · Профиль: тема и тренер</p>
+<p class="sub">Настройки, которых сейчас нет: тема, болтливость тренера, шаг веса.</p>
+<div class="phone light">
+  <div class="status"><span>21:15</span><span>●●● ▮</span></div>
+  <div class="px-5 pt-2 text-2xl font-bold">Профиль</div>
+  <div class="mx-5 mt-4 text-xs text-mu uppercase tracking-wider">Оформление</div>
+  <div class="mx-5 mt-2 rounded-2xl bg-s1 border border-line p-1 grid grid-cols-3 text-sm text-center"><span class="py-2 rounded-xl bg-tx text-bg font-semibold">Авто</span><span class="py-2">Светлая</span><span class="py-2">Тёмная</span></div>
+  <div class="mx-5 mt-1.5 text-[11px] text-mu">Авто = как в системе телефона</div>
+  <div class="mx-5 mt-5 text-xs text-mu uppercase tracking-wider">Тренер</div>
+  <div class="mx-5 mt-2 rounded-2xl bg-s1 border border-line divide-y divide-line text-sm">
+    <div class="px-4 py-3 flex justify-between items-center"><span>Советы во время тренировки</span><span class="w-11 h-6 rounded-full bg-acc relative"><span class="absolute right-0.5 top-0.5 w-5 h-5 rounded-full bg-white shadow"></span></span></div>
+    <div class="px-4 py-3"><div class="flex justify-between"><span>Как часто говорить</span><span class="text-mu">Только по делу</span></div><div class="grid grid-cols-3 gap-1 mt-2 text-xs text-center"><span class="py-1.5 rounded-lg bg-s2">Редко</span><span class="py-1.5 rounded-lg bg-tx text-bg font-semibold">По делу</span><span class="py-1.5 rounded-lg bg-s2">Чаще</span></div></div>
+    <div class="px-4 py-3 flex justify-between items-center"><span>Разбор после тренировки</span><span class="w-11 h-6 rounded-full bg-acc relative"><span class="absolute right-0.5 top-0.5 w-5 h-5 rounded-full bg-white shadow"></span></span></div>
+  </div>
+  <div class="mx-5 mt-5 text-xs text-mu uppercase tracking-wider">Тренировка</div>
+  <div class="mx-5 mt-2 rounded-2xl bg-s1 border border-line divide-y divide-line text-sm">
+    <div class="px-4 py-3 flex justify-between"><span>Отдых по умолчанию</span><span class="text-mu num">2:00 ›</span></div>
+    <div class="px-4 py-3 flex justify-between"><span>Шаг веса</span><span class="text-mu num">2.5 кг ›</span></div>
+    <div class="px-4 py-3 flex justify-between"><span>Язык</span><span class="text-mu">Русский ›</span></div>
+  </div>
+  <div class="mx-5 mt-5 text-sm text-red-600">Выйти</div>
+  <div class="absolute bottom-0 inset-x-0 h-20 bg-s1 border-t border-line flex justify-around items-start pt-3 text-[11px]">
+    <div class="flex flex-col items-center text-mu"><span class="text-lg leading-none">◉</span>Сегодня</div>
+    <div class="flex flex-col items-center text-mu"><span class="text-lg leading-none">☰</span>Программы</div>
+    <div class="flex flex-col items-center text-mu"><span class="text-lg leading-none">↗</span>Прогресс</div>
+    <div class="flex flex-col items-center text-acct font-semibold"><span class="text-lg leading-none">◌</span>Профиль</div>
+  </div>
+</div>
+</div>
+
+</div>
+</body>
+</html>

@@ -1,11 +1,12 @@
 export default {
   nav: {
-    exercises: 'Exercises',
+    today: 'Today',
     programs: 'Programs',
-    workout: 'Workout',
+    progress: 'Progress',
+    profile: 'Profile',
+    exercises: 'Exercises',
     history: 'History',
     report: 'Report',
-    settings: 'Settings',
   },
   muscle_groups: {
     Chest: 'Chest',
@@ -164,10 +165,14 @@ export default {
     empty_prs: 'No personal records to show — log a few sets first.',
   },
   settings: {
-    title: 'Settings',
+    title: 'Profile',
     language_label: 'Language',
     language_en: 'English',
     language_ru: 'Russian',
     language_saved: 'Saved',
+    theme_label: 'Theme',
+    theme_auto: 'Auto',
+    theme_light: 'Light',
+    theme_dark: 'Dark',
   },
 }

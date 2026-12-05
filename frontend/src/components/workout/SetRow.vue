@@ -240,14 +240,14 @@ function parseNumber(val: string): number | null {
     <div
       class="flex items-center gap-2 px-3 py-2.5 rounded-lg min-h-[44px] transition-colors"
       :class="[
-        isEditing ? 'bg-blue-50'
+        isEditing ? 'bg-acc/15'
           : isLogged
-            ? (progressStatus === 'up' ? 'bg-emerald-50'
+            ? (progressStatus === 'up' ? 'bg-ok/10'
               : progressStatus === 'down' ? 'bg-rose-50'
-              : progressStatus === 'same' ? 'bg-gray-100/70'
-              : 'bg-green-50/60')
-          : isWarmup ? 'bg-gray-50' : 'bg-white',
-        !isLogged && 'cursor-pointer hover:bg-gray-50',
+              : progressStatus === 'same' ? 'bg-s2/70'
+              : 'bg-ok/10')
+          : isWarmup ? 'bg-s2' : 'bg-s1',
+        !isLogged && 'cursor-pointer hover:bg-s2',
         isLogged && !isEditing && 'cursor-pointer'
       ]"
       @click="handleComplete"
@@ -256,11 +256,11 @@ function parseNumber(val: string): number | null {
       <div class="w-8 text-center flex-shrink-0">
         <span
           v-if="isWarmup"
-          class="inline-block text-xs font-bold text-amber-600 bg-amber-100 rounded px-1.5 py-0.5"
+          class="inline-block text-xs font-bold text-warn bg-warn/10 rounded px-1.5 py-0.5"
         >
           W
         </span>
-        <span v-else class="text-sm font-medium text-gray-400">{{ setNumber }}</span>
+        <span v-else class="text-sm font-medium text-mu">{{ setNumber }}</span>
       </div>
 
       <!-- Edit mode -->
@@ -270,30 +270,30 @@ function parseNumber(val: string): number | null {
           inputmode="decimal"
           :value="editWeight ?? ''"
           placeholder="--"
-          class="w-16 text-center text-sm font-medium border border-blue-300 rounded-md py-1.5 focus:outline-none focus:border-blue-500"
+          class="w-16 text-center text-sm font-medium border border-acc rounded-md py-1.5 focus:outline-none focus:border-acc"
           @click.stop
           @input="editWeight = parseNumber(($event.target as HTMLInputElement).value)"
         />
-        <span class="text-xs text-gray-400 flex-shrink-0">kg</span>
-        <span class="text-gray-300 flex-shrink-0">x</span>
+        <span class="text-xs text-mu flex-shrink-0">kg</span>
+        <span class="text-mu flex-shrink-0">x</span>
         <input
           type="number"
           inputmode="numeric"
           :value="editReps ?? ''"
           placeholder="--"
-          class="w-14 text-center text-sm font-medium border border-blue-300 rounded-md py-1.5 focus:outline-none focus:border-blue-500"
+          class="w-14 text-center text-sm font-medium border border-acc rounded-md py-1.5 focus:outline-none focus:border-acc"
           @click.stop
           @input="editReps = parseNumber(($event.target as HTMLInputElement).value)"
         />
         <div class="flex-shrink-0 ml-auto flex items-center gap-1">
           <button
-            class="px-2 py-1 text-xs font-medium text-white bg-blue-600 rounded hover:bg-blue-700 transition-colors"
+            class="px-2 py-1 text-xs font-medium text-black bg-acc rounded hover:opacity-90 transition-colors"
             @click.stop="saveEdit"
           >
             Save
           </button>
           <button
-            class="px-2 py-1 text-xs font-medium text-gray-600 bg-gray-100 rounded hover:bg-gray-200 transition-colors"
+            class="px-2 py-1 text-xs font-medium text-mu bg-s2 rounded hover:bg-s3 transition-colors"
             @click.stop="cancelEdit"
           >
             Cancel
@@ -312,9 +312,9 @@ function parseNumber(val: string): number | null {
             class="w-16 text-center text-sm font-medium border rounded-md py-1.5 focus:outline-none"
             :class="[
               isLogged
-                ? 'border-transparent bg-transparent text-gray-700 focus:border-blue-400 focus:bg-white'
-                : 'border-gray-200 focus:border-blue-400',
-              hasSuggestionIndicator && suggestionType === 'weight' && 'text-emerald-600 font-semibold border-emerald-300'
+                ? 'border-transparent bg-transparent text-tx focus:border-acc focus:bg-s1'
+                : 'border-line focus:border-acc',
+              hasSuggestionIndicator && suggestionType === 'weight' && 'text-ok font-semibold border-ok/40'
             ]"
             @click.stop
             @input="weightValue = parseNumber(($event.target as HTMLInputElement).value)"
@@ -323,7 +323,7 @@ function parseNumber(val: string): number | null {
           <!-- Suggestion arrow for weight -->
           <svg
             v-if="hasSuggestionIndicator && suggestionType === 'weight'"
-            class="w-3.5 h-3.5 text-emerald-600 absolute -right-1 top-1/2 -translate-y-1/2"
+            class="w-3.5 h-3.5 text-ok absolute -right-1 top-1/2 -translate-y-1/2"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -331,8 +331,8 @@ function parseNumber(val: string): number | null {
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18" />
           </svg>
         </div>
-        <span class="text-xs text-gray-400 flex-shrink-0">kg</span>
-        <span class="text-gray-300 flex-shrink-0">x</span>
+        <span class="text-xs text-mu flex-shrink-0">kg</span>
+        <span class="text-mu flex-shrink-0">x</span>
         <div class="relative flex items-center">
           <input
             type="number"
@@ -342,9 +342,9 @@ function parseNumber(val: string): number | null {
             class="w-14 text-center text-sm font-medium border rounded-md py-1.5 focus:outline-none"
             :class="[
               isLogged
-                ? 'border-transparent bg-transparent text-gray-700 focus:border-blue-400 focus:bg-white'
-                : 'border-gray-200 focus:border-blue-400',
-              hasSuggestionIndicator && suggestionType === 'reps' && 'text-emerald-600 font-semibold border-emerald-300'
+                ? 'border-transparent bg-transparent text-tx focus:border-acc focus:bg-s1'
+                : 'border-line focus:border-acc',
+              hasSuggestionIndicator && suggestionType === 'reps' && 'text-ok font-semibold border-ok/40'
             ]"
             @click.stop
             @input="repsValue = parseNumber(($event.target as HTMLInputElement).value)"
@@ -353,7 +353,7 @@ function parseNumber(val: string): number | null {
           <!-- Suggestion arrow for reps -->
           <svg
             v-if="hasSuggestionIndicator && suggestionType === 'reps'"
-            class="w-3.5 h-3.5 text-emerald-600 absolute -right-1 top-1/2 -translate-y-1/2"
+            class="w-3.5 h-3.5 text-ok absolute -right-1 top-1/2 -translate-y-1/2"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -366,7 +366,7 @@ function parseNumber(val: string): number | null {
         <span
           v-if="progressStatus === 'up'"
           data-testid="progress-up"
-          class="flex-shrink-0 ml-auto text-emerald-600 text-sm font-bold leading-none"
+          class="flex-shrink-0 ml-auto text-ok text-sm font-bold leading-none"
         >▲</span>
         <span
           v-else-if="progressStatus === 'down'"
@@ -381,7 +381,7 @@ function parseNumber(val: string): number | null {
         >
           <button
             v-if="!isLogged"
-            class="w-8 h-8 flex items-center justify-center rounded-full border-2 border-gray-300 text-gray-400 hover:border-green-500 hover:text-green-500 transition-colors"
+            class="w-8 h-8 flex items-center justify-center rounded-full border-2 border-line text-mu hover:border-acc hover:text-ok transition-colors"
             @click.stop="handleComplete"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -390,7 +390,7 @@ function parseNumber(val: string): number | null {
           </button>
           <button
             v-else
-            class="w-8 h-8 flex items-center justify-center rounded-full bg-green-500 text-white hover:bg-red-400 transition-colors"
+            class="w-8 h-8 flex items-center justify-center rounded-full bg-ok text-bg hover:opacity-90 transition-colors"
             @click.stop="handleDelete"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -406,17 +406,17 @@ function parseNumber(val: string): number | null {
       v-if="lastTimeText || recommendationText || restText || rpeText"
       class="pl-[3.25rem] pr-3 pb-1 -mt-0.5 text-[11px] leading-none select-none flex items-center gap-1.5 flex-wrap"
     >
-      <span v-if="lastTimeText" class="text-gray-400">
+      <span v-if="lastTimeText" class="text-mu">
         {{ t('workout.last_time') }} {{ lastTimeText }}
       </span>
-      <span v-if="lastTimeText && recommendationText" class="text-gray-300">&middot;</span>
-      <span v-if="recommendationText" class="text-emerald-600 font-medium">
+      <span v-if="lastTimeText && recommendationText" class="text-mu">&middot;</span>
+      <span v-if="recommendationText" class="text-ok font-medium">
         {{ recommendationText }}
       </span>
-      <span v-if="(lastTimeText || recommendationText) && restText" class="text-gray-300">&middot;</span>
-      <span v-if="restText" class="text-gray-400">{{ restText }}</span>
-      <span v-if="(lastTimeText || recommendationText || restText) && rpeText" class="text-gray-300">&middot;</span>
-      <span v-if="rpeText" class="text-gray-500 font-medium">{{ rpeText }}</span>
+      <span v-if="(lastTimeText || recommendationText) && restText" class="text-mu">&middot;</span>
+      <span v-if="restText" class="text-mu">{{ restText }}</span>
+      <span v-if="(lastTimeText || recommendationText || restText) && rpeText" class="text-mu">&middot;</span>
+      <span v-if="rpeText" class="text-mu font-medium">{{ rpeText }}</span>
     </div>
 
     <!-- RPE prompt: working sets after the first, shown once logged and not yet rated -->
@@ -425,12 +425,12 @@ function parseNumber(val: string): number | null {
       data-testid="rpe-picker"
       class="pl-[3.25rem] pr-3 pb-1.5 -mt-0.5 flex items-center gap-1 flex-wrap"
     >
-      <span class="text-[11px] text-gray-400 mr-0.5 flex-shrink-0">{{ t('workout.rpe_prompt') }}</span>
+      <span class="text-[11px] text-mu mr-0.5 flex-shrink-0">{{ t('workout.rpe_prompt') }}</span>
       <button
         v-for="n in 10"
         :key="n"
         type="button"
-        class="w-5 h-5 flex items-center justify-center text-[10px] font-medium rounded-full border border-gray-200 text-gray-500 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50 transition-colors flex-shrink-0"
+        class="w-5 h-5 flex items-center justify-center text-[10px] font-medium rounded-full border border-line text-mu hover:border-acc hover:text-tx hover:bg-acc/10 transition-colors flex-shrink-0"
         @click.stop="pickRpe(n)"
       >
         {{ n }}
@@ -445,13 +445,13 @@ function parseNumber(val: string): number | null {
       >
         <button
           v-if="isLogged"
-          class="px-4 bg-blue-500 text-white text-xs font-medium hover:bg-blue-600 transition-colors"
+          class="px-4 bg-acc text-black text-xs font-medium hover:opacity-90 transition-colors"
           @click.stop="enterEditMode"
         >
           Edit
         </button>
         <button
-          class="px-4 bg-red-500 text-white text-xs font-medium hover:bg-red-600 transition-colors"
+          class="px-4 bg-danger text-bg text-xs font-medium hover:opacity-90 transition-colors"
           @click.stop="handleDelete"
         >
           Delete

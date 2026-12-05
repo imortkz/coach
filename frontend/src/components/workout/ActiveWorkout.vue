@@ -336,26 +336,26 @@ const durationText = computed(() => {
 
     <template v-if="!discarding">
       <!-- Sticky header -->
-      <div class="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-gray-100 -mx-4 px-4 py-3 mb-4">
+      <div class="sticky top-0 z-10 bg-s1/95 backdrop-blur-sm border-b border-line -mx-4 px-4 py-3 mb-4">
         <div class="flex items-center justify-between">
           <div>
-            <h1 class="text-lg font-bold text-gray-900">
+            <h1 class="text-lg font-bold text-tx">
               {{ program?.name ?? t('workout.default_program_name') }}
             </h1>
-            <p class="text-xs text-gray-500">
+            <p class="text-xs text-mu">
               {{ t('workout.sets_logged', totalLoggedSets) }}
               <span v-if="durationText" class="ml-1">&middot; {{ durationText }}</span>
             </p>
           </div>
           <div class="flex items-center gap-2">
             <button
-              class="px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition-colors font-medium"
+              class="px-3 py-2 text-sm text-danger hover:bg-danger/10 rounded-lg transition-colors font-medium"
               @click="handleDiscard"
             >
               {{ t('workout.discard') }}
             </button>
             <button
-              class="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50"
+              class="px-4 py-2 bg-ok text-bg text-sm font-medium rounded-lg hover:opacity-90 transition-colors disabled:opacity-50"
               :disabled="finishing"
               @click="handleFinish"
             >
@@ -400,7 +400,7 @@ const durationText = computed(() => {
         </template>
       </div>
 
-      <div v-else class="text-center py-12 text-gray-500">
+      <div v-else class="text-center py-12 text-mu">
         <p>{{ t('workout.loading_exercises') }}</p>
       </div>
 

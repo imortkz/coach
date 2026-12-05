@@ -120,12 +120,12 @@ function cancelRemove() {
 </script>
 
 <template>
-  <div class="border border-gray-200 rounded-lg overflow-hidden">
+  <div class="border border-line rounded-lg overflow-hidden">
     <!-- Exercise header -->
-    <div class="px-4 py-3 bg-gray-50/80 border-b border-gray-100 flex items-center justify-between">
+    <div class="px-4 py-3 bg-s2/60 border-b border-line flex items-center justify-between">
       <div>
-        <h3 class="font-semibold text-gray-900">{{ displayName(exercise) }}</h3>
-        <p class="text-xs text-gray-500 mt-0.5">{{ t('muscle_groups.' + exercise.muscle_group) }} &middot; {{ exercise.equipment }}</p>
+        <h3 class="font-semibold text-tx">{{ displayName(exercise) }}</h3>
+        <p class="text-xs text-mu mt-0.5">{{ t('muscle_groups.' + exercise.muscle_group) }} &middot; {{ exercise.equipment }}</p>
       </div>
       <div class="flex items-center gap-1">
       <!-- How-to (demo gif) button — only when a demo gif exists -->
@@ -133,7 +133,7 @@ function cancelRemove() {
         v-if="exercise.gif_url"
         data-testid="how-to-btn"
         class="flex items-center gap-1 h-8 px-2 text-xs font-medium rounded-lg transition-colors"
-        :class="showGif ? 'text-blue-600 bg-blue-50' : 'text-gray-400 hover:text-blue-600 hover:bg-blue-50'"
+        :class="showGif ? 'text-acct bg-acc/15' : 'text-mu hover:text-tx hover:bg-acc/10'"
         :aria-pressed="showGif"
         :title="t('exercises.how_to')"
         @click="showGif = !showGif"
@@ -148,7 +148,7 @@ function cancelRemove() {
       <!-- Menu button -->
       <div class="relative">
         <button
-          class="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100 transition-colors"
+          class="w-8 h-8 flex items-center justify-center text-mu hover:text-mu rounded-lg hover:bg-s2 transition-colors"
           @click="showMenu = !showMenu"
         >
           <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
@@ -160,10 +160,10 @@ function cancelRemove() {
         <!-- Dropdown menu -->
         <div
           v-if="showMenu"
-          class="absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-20 min-w-[160px]"
+          class="absolute right-0 top-full mt-1 bg-s1 border border-line rounded-lg shadow-lg py-1 z-20 min-w-[160px]"
         >
           <button
-            class="w-full text-left px-3 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
+            class="w-full text-left px-3 py-2 text-sm text-danger hover:bg-danger/10 transition-colors"
             @click="handleRemoveClick"
           >
             Remove Exercise
@@ -180,7 +180,7 @@ function cancelRemove() {
     </div>
 
     <!-- Demo gif (revealed on request) -->
-    <div v-if="showGif && exercise.gif_url" class="px-4 py-3 bg-gray-50/60 border-b border-gray-100">
+    <div v-if="showGif && exercise.gif_url" class="px-4 py-3 bg-s2/60 border-b border-line">
       <img
         data-testid="how-to-gif"
         :src="exercise.gif_url"
@@ -193,18 +193,18 @@ function cancelRemove() {
     <!-- Remove confirmation -->
     <div
       v-if="showRemoveConfirm"
-      class="px-4 py-3 bg-red-50 border-b border-red-100 flex items-center justify-between gap-2"
+      class="px-4 py-3 bg-danger/10 border-b border-danger/30 flex items-center justify-between gap-2"
     >
-      <p class="text-sm text-red-800">Remove exercise and all its sets?</p>
+      <p class="text-sm text-danger">Remove exercise and all its sets?</p>
       <div class="flex items-center gap-2 flex-shrink-0">
         <button
-          class="px-3 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors"
+          class="px-3 py-1.5 text-xs font-medium text-bg bg-danger rounded-md hover:opacity-90 transition-colors"
           @click="confirmRemove"
         >
           Yes, Remove
         </button>
         <button
-          class="px-3 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-200 rounded-md hover:bg-gray-50 transition-colors"
+          class="px-3 py-1.5 text-xs font-medium text-mu bg-s1 border border-line rounded-md hover:bg-s2 transition-colors"
           @click="cancelRemove"
         >
           No
@@ -213,9 +213,9 @@ function cancelRemove() {
     </div>
 
     <!-- Set rows -->
-    <div class="divide-y divide-gray-100">
+    <div class="divide-y divide-line">
       <!-- Column header -->
-      <div class="flex items-center gap-2 px-3 py-1.5 text-xs text-gray-400 font-medium">
+      <div class="flex items-center gap-2 px-3 py-1.5 text-xs text-mu font-medium">
         <div class="w-8 text-center">Set</div>
         <div class="w-16 text-center">Weight</div>
         <div class="w-4"></div>
@@ -248,7 +248,7 @@ function cancelRemove() {
 
     <!-- Add Set button -->
     <button
-      class="w-full px-4 py-2.5 text-sm text-blue-600 hover:bg-blue-50/50 transition-colors border-t border-gray-100 font-medium"
+      class="w-full px-4 py-2.5 text-sm text-acct hover:bg-acc/10 transition-colors border-t border-line font-medium"
       @click="handleAddSet"
     >
       + Add Set

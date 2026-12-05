@@ -13,12 +13,15 @@ import {
   Filler,
 } from 'chart.js'
 import type { ExerciseSession } from '@/types'
+import { useChartTheme } from '@/composables/useChartTheme'
 
 Chart.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler)
 
 const props = defineProps<{
   sessions: ExerciseSession[]
 }>()
+
+const { palette } = useChartTheme()
 
 const chartData = computed(() => {
   // Display chronologically (oldest first)
@@ -32,8 +35,8 @@ const chartData = computed(() => {
       {
         label: 'Best Set Weight (kg)',
         data: sorted.map((s) => s.best_weight),
-        borderColor: '#3B82F6',
-        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+        borderColor: palette.value.acct,
+        backgroundColor: `color-mix(in srgb, ${palette.value.acct} 10%, transparent)`,
         tension: 0.3,
         yAxisID: 'y',
         pointRadius: 4,
@@ -42,8 +45,8 @@ const chartData = computed(() => {
       {
         label: 'Total Volume',
         data: sorted.map((s) => s.total_volume),
-        borderColor: '#10B981',
-        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+        borderColor: palette.value.ok,
+        backgroundColor: `color-mix(in srgb, ${palette.value.ok} 10%, transparent)`,
         tension: 0.3,
         yAxisID: 'y1',
         pointRadius: 4,
@@ -70,7 +73,7 @@ const chartOptions = computed(() => ({
         font: { size: 11 },
       },
       grid: {
-        color: 'rgba(0, 0, 0, 0.06)',
+        color: palette.value.line,
       },
     },
     y1: {
@@ -100,7 +103,7 @@ const chartOptions = computed(() => ({
 </script>
 
 <template>
-  <div class="bg-white rounded-lg border border-gray-200 p-4">
+  <div class="bg-s1 rounded-lg border border-line p-4">
     <Line :data="chartData" :options="chartOptions" />
   </div>
 </template>

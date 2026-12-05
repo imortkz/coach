@@ -35,11 +35,11 @@ async function onStartWorkout(programId: string) {
 
 <template>
   <div>
-    <div v-if="error" class="mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
+    <div v-if="error" class="mb-4 p-3 bg-danger/10 text-danger rounded-lg text-sm">
       {{ error }}
     </div>
 
-    <div v-if="loading && !hasActiveWorkout" class="text-center py-12 text-gray-500">
+    <div v-if="loading && !hasActiveWorkout" class="text-center py-12 text-mu">
       {{ t('workout.loading') }}
     </div>
 

@@ -12,11 +12,14 @@ import {
   Legend,
 } from 'chart.js'
 import { useReportStore } from '@/stores/report'
+import { useChartTheme } from '@/composables/useChartTheme'
+import SectionTabs from '@/components/SectionTabs.vue'
 
 Chart.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend)
 
 const { t, locale } = useI18n()
 const store = useReportStore()
+const { palette } = useChartTheme()
 
 function prName(pr: { exercise_name: string; exercise_name_ru?: string | null }): string {
   return locale.value === 'ru' && pr.exercise_name_ru ? pr.exercise_name_ru : pr.exercise_name
@@ -24,20 +27,19 @@ function prName(pr: { exercise_name: string; exercise_name_ru?: string | null })
 
 const WEEK_OPTIONS = [2, 4, 8] as const
 
-// Muscle-group colors — kept stable across renders so the same group is the
-// same color in the legend over time. Order doesn't matter, only consistency.
-const MUSCLE_COLORS: Record<string, string> = {
-  Chest: '#EF4444',
-  Back: '#3B82F6',
-  Legs: '#10B981',
-  Shoulders: '#F59E0B',
-  Arms: '#8B5CF6',
-  Core: '#EC4899',
-  Other: '#6B7280',
-}
-
+// Muscle-group colors come from the theme tokens — kept stable across renders
+// so the same group is the same color in the legend over time.
 function colorFor(muscle: string): string {
-  return MUSCLE_COLORS[muscle] ?? '#6B7280'
+  const p = palette.value
+  const map: Record<string, string> = {
+    Chest: p.danger,
+    Back: p.coach,
+    Legs: p.ok,
+    Shoulders: p.warn,
+    Arms: p.acct,
+    Core: p.tx,
+  }
+  return map[muscle] ?? p.mu
 }
 
 const muscleGroups = computed(() => {
@@ -75,7 +77,7 @@ const volumeChartOptions = computed(() => ({
     y: {
       stacked: true,
       title: { display: true, text: t('report.volume_axis'), font: { size: 11 } },
-      grid: { color: 'rgba(0, 0, 0, 0.06)' },
+      grid: { color: palette.value.line },
     },
   },
   plugins: {
@@ -93,7 +95,7 @@ const frequencyChartData = computed(() => {
       {
         label: t('report.workouts_per_week'),
         data: r.frequency_by_week.map((e) => e.count),
-        backgroundColor: '#3B82F6',
+        backgroundColor: palette.value.acct,
       },
     ],
   }
@@ -104,7 +106,7 @@ const frequencyChartOptions = computed(() => ({
   maintainAspectRatio: true,
   scales: {
     x: { grid: { display: false } },
-    y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: 'rgba(0, 0, 0, 0.06)' } },
+    y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: palette.value.line } },
   },
   plugins: {
     legend: { display: false },
@@ -130,9 +132,10 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
+    <SectionTabs section="progress" />
     <header class="flex items-center justify-between flex-wrap gap-3">
-      <h1 class="text-2xl font-bold text-gray-900">{{ t('report.title') }}</h1>
-      <div class="flex gap-1 bg-white border border-gray-200 rounded-lg p-1" role="group">
+      <h1 class="text-2xl font-bold text-tx">{{ t('report.title') }}</h1>
+      <div class="flex gap-1 bg-s1 border border-line rounded-lg p-1" role="group">
         <button
           v-for="n in WEEK_OPTIONS"
           :key="n"
@@ -140,8 +143,8 @@ onMounted(() => {
           class="px-3 py-1.5 text-sm font-medium rounded-md transition-colors"
           :class="
             store.weeks === n
-              ? 'bg-blue-600 text-white'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-acc text-black'
+              : 'text-mu hover:bg-s2'
           "
           @click="changeWeeks(n)"
         >
@@ -150,22 +153,22 @@ onMounted(() => {
       </div>
     </header>
 
-    <p v-if="store.loading" class="text-gray-500 text-sm">{{ t('report.loading') }}</p>
-    <p v-else-if="store.error" class="text-red-600 text-sm">{{ store.error }}</p>
+    <p v-if="store.loading" class="text-mu text-sm">{{ t('report.loading') }}</p>
+    <p v-else-if="store.error" class="text-danger text-sm">{{ store.error }}</p>
 
     <template v-else-if="store.report">
-      <section class="bg-white rounded-lg border border-gray-200 p-4">
-        <h2 class="text-base font-semibold text-gray-900 mb-3">
+      <section class="bg-s1 rounded-lg border border-line p-4">
+        <h2 class="text-base font-semibold text-tx mb-3">
           {{ t('report.section_volume') }}
         </h2>
         <Bar v-if="hasVolume" :data="volumeChartData" :options="volumeChartOptions" />
-        <p v-else class="text-gray-500 text-sm py-6 text-center">
+        <p v-else class="text-mu text-sm py-6 text-center">
           {{ t('report.empty_volume') }}
         </p>
       </section>
 
-      <section class="bg-white rounded-lg border border-gray-200 p-4">
-        <h2 class="text-base font-semibold text-gray-900 mb-3">
+      <section class="bg-s1 rounded-lg border border-line p-4">
+        <h2 class="text-base font-semibold text-tx mb-3">
           {{ t('report.section_frequency') }}
         </h2>
         <Bar
@@ -173,18 +176,18 @@ onMounted(() => {
           :data="frequencyChartData"
           :options="frequencyChartOptions"
         />
-        <p v-else class="text-gray-500 text-sm py-6 text-center">
+        <p v-else class="text-mu text-sm py-6 text-center">
           {{ t('report.empty_frequency') }}
         </p>
       </section>
 
-      <section class="bg-white rounded-lg border border-gray-200 p-4">
-        <h2 class="text-base font-semibold text-gray-900 mb-3">
+      <section class="bg-s1 rounded-lg border border-line p-4">
+        <h2 class="text-base font-semibold text-tx mb-3">
           {{ t('report.section_prs') }}
         </h2>
         <table v-if="hasPRs" class="w-full text-sm">
           <thead>
-            <tr class="text-left text-gray-500 border-b border-gray-200">
+            <tr class="text-left text-mu border-b border-line">
               <th class="py-2 font-medium">{{ t('report.col_exercise') }}</th>
               <th class="py-2 font-medium text-right">{{ t('report.col_period_best') }}</th>
               <th class="py-2 font-medium text-right">{{ t('report.col_previous_best') }}</th>
@@ -194,26 +197,26 @@ onMounted(() => {
             <tr
               v-for="pr in store.report.personal_records"
               :key="pr.exercise_name"
-              class="border-b border-gray-100 last:border-0"
+              class="border-b border-line last:border-0"
             >
               <td class="py-2">
                 <span>{{ prName(pr) }}</span>
                 <span
                   v-if="pr.is_new_pr"
-                  class="ml-2 inline-block bg-green-100 text-green-700 text-xs font-semibold px-2 py-0.5 rounded"
+                  class="ml-2 inline-block bg-ok/10 text-ok text-xs font-semibold px-2 py-0.5 rounded"
                 >
                   {{ t('report.badge_new_pr') }}
                 </span>
               </td>
               <td class="py-2 text-right tabular-nums">{{ pr.best_weight_in_period }} kg</td>
-              <td class="py-2 text-right tabular-nums text-gray-500">
+              <td class="py-2 text-right tabular-nums text-mu">
                 <template v-if="pr.previous_best !== null">{{ pr.previous_best }} kg</template>
                 <template v-else>—</template>
               </td>
             </tr>
           </tbody>
         </table>
-        <p v-else class="text-gray-500 text-sm py-6 text-center">
+        <p v-else class="text-mu text-sm py-6 text-center">
           {{ t('report.empty_prs') }}
         </p>
       </section>

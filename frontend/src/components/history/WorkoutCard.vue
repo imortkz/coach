@@ -120,31 +120,31 @@ function onVersionBadgeClick() {
 </script>
 
 <template>
-  <div class="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+  <div class="bg-s1 rounded-lg border border-line shadow-sm overflow-hidden">
     <!-- Card header (always visible) -->
     <div class="flex items-stretch">
     <div
       role="button"
       tabindex="0"
-      class="flex-1 min-w-0 flex items-center justify-between px-4 py-3 hover:bg-gray-50 transition-colors text-left cursor-pointer"
+      class="flex-1 min-w-0 flex items-center justify-between px-4 py-3 hover:bg-s2 transition-colors text-left cursor-pointer"
       @click="emit('toggle')"
       @keydown.enter.space.prevent="emit('toggle')"
     >
       <div class="flex flex-col gap-0.5 min-w-0">
         <div class="flex items-center gap-2">
-          <span class="text-sm font-semibold text-gray-900">{{ formattedDate }}</span>
-          <span v-if="programName" class="text-xs text-gray-500 truncate">{{ programName }}</span>
+          <span class="text-sm font-semibold text-tx">{{ formattedDate }}</span>
+          <span v-if="programName" class="text-xs text-mu truncate">{{ programName }}</span>
           <button
             v-if="workout.program_id !== null && workout.program_version !== null"
             data-testid="version-badge"
-            class="text-[10px] font-medium text-blue-600 bg-blue-50 rounded-full px-1.5 py-0.5 hover:bg-blue-100 transition-colors shrink-0"
+            class="text-[10px] font-medium text-acct bg-acc/15 rounded-full px-1.5 py-0.5 hover:bg-acc/20 transition-colors shrink-0"
             :title="t('history.version_view_title', { n: workout.program_version })"
             @click.stop="onVersionBadgeClick"
           >
             {{ t('history.version_badge', { n: workout.program_version }) }}
           </button>
         </div>
-        <div class="flex items-center gap-3 text-xs text-gray-400">
+        <div class="flex items-center gap-3 text-xs text-mu">
           <span>{{ t('programs.exercise_count', exerciseCount) }}</span>
           <span>{{ t('workout.set_count', totalSets) }}</span>
           <span v-if="durationDisplay">{{ durationDisplay }}</span>
@@ -152,7 +152,7 @@ function onVersionBadgeClick() {
       </div>
       <!-- Chevron -->
       <svg
-        class="h-4 w-4 text-gray-400 transition-transform shrink-0"
+        class="h-4 w-4 text-mu transition-transform shrink-0"
         :class="{ 'rotate-180': expanded }"
         xmlns="http://www.w3.org/2000/svg"
         fill="none"
@@ -164,7 +164,7 @@ function onVersionBadgeClick() {
       </svg>
     </div>
     <button
-      class="shrink-0 px-3 flex items-center text-gray-300 hover:text-red-600 hover:bg-red-50 transition-colors"
+      class="shrink-0 px-3 flex items-center text-mu hover:text-danger hover:bg-danger/10 transition-colors"
       :aria-label="t('history.delete')"
       :title="t('history.delete')"
       @click="emit('delete')"
@@ -177,20 +177,20 @@ function onVersionBadgeClick() {
 
     <!-- Expanded detail section -->
     <Transition name="expand">
-      <div v-if="expanded" class="border-t border-gray-100 px-4 py-3 space-y-3">
+      <div v-if="expanded" class="border-t border-line px-4 py-3 space-y-3">
         <div
           v-for="block in historyBlocks"
           :key="block.key"
           :data-testid="block.supersetGroup ? 'history-superset' : 'history-exercise'"
-          :class="block.supersetGroup ? 'border border-blue-100 bg-blue-50/40 rounded-lg p-3 space-y-3' : ''"
+          :class="block.supersetGroup ? 'border border-acc bg-acc/10 rounded-lg p-3 space-y-3' : ''"
         >
-          <p v-if="block.supersetGroup" class="text-xs font-semibold uppercase tracking-wide text-blue-600">
+          <p v-if="block.supersetGroup" class="text-xs font-semibold uppercase tracking-wide text-acct">
             {{ t('history.superset') }}
           </p>
           <div v-for="group in block.exercises" :key="group.exerciseId">
           <RouterLink
             :to="`/exercises/${group.exerciseId}/history`"
-            class="text-sm font-medium text-blue-600 hover:text-blue-700 hover:underline"
+            class="text-sm font-medium text-acct hover:text-tx hover:underline"
           >
             {{ group.displayName }}
           </RouterLink>
@@ -198,11 +198,11 @@ function onVersionBadgeClick() {
             <li
               v-for="s in group.sets"
               :key="s.set_number"
-              class="text-xs text-gray-600 flex items-center gap-1"
+              class="text-xs text-mu flex items-center gap-1"
             >
-              <span class="text-gray-400 w-12">{{ t('programs.set_n', { n: s.set_number }) }}</span>
+              <span class="text-mu w-12">{{ t('programs.set_n', { n: s.set_number }) }}</span>
               <span>{{ formatWeight(s.weight_kg, s.reps) }}</span>
-              <span v-if="s.is_warmup" class="text-gray-400 text-[10px]">{{ t('history.warmup_short') }}</span>
+              <span v-if="s.is_warmup" class="text-mu text-[10px]">{{ t('history.warmup_short') }}</span>
             </li>
           </ul>
           </div>

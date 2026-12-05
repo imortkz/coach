@@ -1,1 +1,53 @@
 @import "tailwindcss";
+
+/* `dark` utilities follow the class on <html>, not the OS setting directly —
+   the theme store resolves auto/light/dark and toggles the class. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Defaults are the light theme; `.dark` overrides below.
+   acc = fill colour (text on it is always black); acct = accent used for text. */
+@theme {
+  --color-bg: #f4f5f7;
+  --color-s1: #ffffff;
+  --color-s2: #eef0f3;
+  --color-s3: #e3e6eb;
+  --color-line: #e3e6eb;
+  --color-tx: #0f1115;
+  --color-mu: #6b7280;
+  --color-acc: #c6f432;
+  --color-acct: #4d7c0f;
+  --color-coach: #7c3aed;
+  --color-coacht: #6d28d9;
+  --color-ok: #059669;
+  --color-warn: #b45309;
+  --color-danger: #dc2626;
+
+  --font-sans: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --color-bg: #0b0d10;
+  --color-s1: #14171c;
+  --color-s2: #1c2027;
+  --color-s3: #262b34;
+  --color-line: #2a2f38;
+  --color-tx: #f2f4f7;
+  --color-mu: #8a93a3;
+  --color-acct: #c6f432;
+  --color-coach: #a78bfa;
+  --color-coacht: #a78bfa;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-danger: #f87171;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-tx);
+  font-variant-numeric: tabular-nums;
+}

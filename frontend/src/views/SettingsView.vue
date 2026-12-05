@@ -1,46 +1,60 @@
 <template>
   <div class="max-w-lg mx-auto px-4 py-8">
-    <h1 class="text-2xl font-bold mb-8 text-gray-900 dark:text-white">
+    <h1 class="text-2xl font-bold mb-8 text-tx">
       {{ t('settings.title') }}
     </h1>
 
-    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-      <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-        {{ t('settings.language_label') }}
-      </label>
-
-      <div class="flex gap-3">
-        <button
-          @click="selectLanguage('en')"
-          :class="[
-            'flex-1 py-2 px-4 rounded-lg border-2 font-medium transition-colors',
-            settings.language === 'en'
-              ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-              : 'border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-gray-300'
-          ]"
-        >
-          {{ t('settings.language_en') }}
-        </button>
-
-        <button
-          @click="selectLanguage('ru')"
-          :class="[
-            'flex-1 py-2 px-4 rounded-lg border-2 font-medium transition-colors',
-            settings.language === 'ru'
-              ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-              : 'border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-gray-300'
-          ]"
-        >
-          {{ t('settings.language_ru') }}
-        </button>
+    <div class="bg-s1 rounded-2xl shadow-sm border border-line p-6 space-y-6">
+      <div>
+        <label class="block text-sm font-medium text-mu mb-3">
+          {{ t('settings.theme_label') }}
+        </label>
+        <div class="flex gap-1 bg-s2 rounded-xl p-1" role="radiogroup">
+          <button
+            v-for="m in THEME_MODES"
+            :key="m"
+            type="button"
+            role="radio"
+            :aria-checked="theme.mode === m"
+            @click="theme.setMode(m)"
+            :class="[
+              'flex-1 py-1.5 px-3 rounded-lg text-sm font-medium transition-colors',
+              theme.mode === m ? 'bg-s1 text-tx shadow-sm' : 'text-mu hover:text-tx'
+            ]"
+          >
+            {{ t('settings.theme_' + m) }}
+          </button>
+        </div>
       </div>
 
-      <p
-        v-if="savedVisible"
-        class="mt-3 text-sm text-green-600 dark:text-green-400 font-medium"
-      >
-        {{ t('settings.language_saved') }}
-      </p>
+      <div>
+        <label class="block text-sm font-medium text-mu mb-3">
+          {{ t('settings.language_label') }}
+        </label>
+
+        <div class="flex gap-3">
+          <button
+            v-for="lang in LANGUAGES"
+            :key="lang"
+            @click="selectLanguage(lang)"
+            :class="[
+              'flex-1 py-2 px-4 rounded-xl border-2 font-medium transition-colors',
+              settings.language === lang
+                ? 'border-acc bg-acc/15 text-tx'
+                : 'border-line text-mu hover:border-mu'
+            ]"
+          >
+            {{ t('settings.language_' + lang) }}
+          </button>
+        </div>
+
+        <p
+          v-if="savedVisible"
+          class="mt-3 text-sm text-ok font-medium"
+        >
+          {{ t('settings.language_saved') }}
+        </p>
+      </div>
     </div>
   </div>
 </template>
@@ -49,9 +63,14 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore, type Language } from '@/stores/settings'
+import { useThemeStore, type ThemeMode } from '@/stores/theme'
 
 const { t } = useI18n()
 const settings = useSettingsStore()
+const theme = useThemeStore()
+
+const THEME_MODES: ThemeMode[] = ['auto', 'light', 'dark']
+const LANGUAGES: Language[] = ['en', 'ru']
 
 const savedVisible = ref(false)
 let savedTimer: ReturnType<typeof setTimeout> | null = null

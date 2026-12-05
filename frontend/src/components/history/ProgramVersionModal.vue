@@ -40,14 +40,14 @@ onMounted(async () => {
 
 <template>
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-    <div class="bg-white rounded-lg shadow-lg w-full max-w-md max-h-[80vh] overflow-y-auto">
-      <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-        <h2 class="text-sm font-semibold text-gray-900">
+    <div class="bg-s1 rounded-lg shadow-lg w-full max-w-md max-h-[80vh] overflow-y-auto">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-line">
+        <h2 class="text-sm font-semibold text-tx">
           {{ snapshot ? snapshot.name : t('history.version_view_title', { n: version }) }}
         </h2>
         <button
           data-testid="version-modal-close"
-          class="text-gray-400 hover:text-gray-600 transition-colors"
+          class="text-mu hover:text-mu transition-colors"
           :aria-label="t('history.version_close')"
           @click="emit('close')"
         >
@@ -58,35 +58,35 @@ onMounted(async () => {
       </div>
 
       <div v-if="loading" class="flex items-center justify-center py-10">
-        <div class="h-5 w-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-        <span class="ml-3 text-sm text-gray-500">{{ t('history.version_loading') }}</span>
+        <div class="h-5 w-5 border-2 border-acc border-t-transparent rounded-full animate-spin"></div>
+        <span class="ml-3 text-sm text-mu">{{ t('history.version_loading') }}</span>
       </div>
 
-      <div v-else-if="error" class="px-4 py-6 text-center text-sm text-red-600">
+      <div v-else-if="error" class="px-4 py-6 text-center text-sm text-danger">
         {{ t('history.version_failed') }}
       </div>
 
       <div v-else-if="snapshot" class="px-4 py-3 space-y-3">
         <span
           v-if="snapshot.is_current"
-          class="inline-block text-[10px] font-medium text-green-700 bg-green-50 rounded-full px-1.5 py-0.5"
+          class="inline-block text-[10px] font-medium text-ok bg-ok/10 rounded-full px-1.5 py-0.5"
         >
           {{ t('history.version_current') }}
         </span>
 
         <div v-for="ex in snapshot.exercises" :key="ex.exercise_id">
-          <p class="text-sm font-medium text-gray-800">
+          <p class="text-sm font-medium text-tx">
             {{ ex.exercise ? displayName(ex.exercise) : ex.exercise_id }}
           </p>
           <ul class="mt-1 space-y-0.5">
             <li
               v-for="s in ex.sets"
               :key="s.set_number"
-              class="text-xs text-gray-600 flex items-center gap-1"
+              class="text-xs text-mu flex items-center gap-1"
             >
-              <span class="text-gray-400 w-12">{{ t('programs.set_n', { n: s.set_number }) }}</span>
+              <span class="text-mu w-12">{{ t('programs.set_n', { n: s.set_number }) }}</span>
               <span>{{ formatTarget(s.target_reps, s.target_weight_kg) }}</span>
-              <span v-if="s.is_warmup" class="text-gray-400 text-[10px]">{{ t('history.warmup_short') }}</span>
+              <span v-if="s.is_warmup" class="text-mu text-[10px]">{{ t('history.warmup_short') }}</span>
             </li>
           </ul>
         </div>
