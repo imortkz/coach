@@ -126,7 +126,9 @@ function changeWeeks(n: number) {
 }
 
 onMounted(() => {
-  store.load()
+  // The store is shared with the Progress screen, which can leave a period (12/52 weeks)
+  // that this view has no button for.
+  store.load(WEEK_OPTIONS.some((n) => n === store.weeks) ? store.weeks : 4)
 })
 </script>
 

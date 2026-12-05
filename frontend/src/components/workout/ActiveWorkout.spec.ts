@@ -283,3 +283,57 @@ describe('ActiveWorkout — rest screen', () => {
     expect(next).toContain('50 × 8')
   })
 })
+
+describe('ActiveWorkout — finish summary', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    // The summary reads comparison data (previous workout, exercise history); none here.
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('opens the full-screen summary on Done without saving anything yet', async () => {
+    const { wrapper, workouts } = await mountWorkout([programExercise('bench', 1, 2)], [], true)
+    const complete = vi.spyOn(workouts, 'completeWorkout')
+    await record(wrapper)
+    await wrapper.find('[data-testid="finish-btn"]').trigger('click')
+    expect(wrapper.find('[data-testid="workout-summary"]').exists()).toBe(true)
+    expect(complete).not.toHaveBeenCalled()
+  })
+
+  it('"Keep going" returns to the workout with every logged set intact', async () => {
+    const { wrapper, workouts } = await mountWorkout([programExercise('bench', 1, 2)], [], true)
+    const complete = vi.spyOn(workouts, 'completeWorkout')
+    await record(wrapper)
+    await wrapper.find('[data-testid="finish-btn"]').trigger('click')
+    await wrapper.find('[data-testid="summary-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="workout-summary"]').exists()).toBe(false)
+    expect(complete).not.toHaveBeenCalled()
+    expect(workouts.activeWorkout?.sets).toHaveLength(1)
+  })
+
+  it('"Save" completes the workout and clears the active one', async () => {
+    const { wrapper, workouts } = await mountWorkout([programExercise('bench', 1, 2)], [], true)
+    const complete = vi.spyOn(workouts, 'completeWorkout').mockResolvedValue({} as never)
+    await record(wrapper)
+    await wrapper.find('[data-testid="finish-btn"]').trigger('click')
+    await wrapper.find('[data-testid="summary-confirm"]').trigger('click')
+    await flushPromises()
+    expect(complete).toHaveBeenCalledTimes(1)
+    expect(workouts.activeWorkout).toBeNull()
+  })
+
+  it('keeps the summary open and the data when saving fails', async () => {
+    const { wrapper, workouts } = await mountWorkout([programExercise('bench', 1, 2)], [], true)
+    vi.spyOn(workouts, 'completeWorkout').mockRejectedValue(new Error('boom'))
+    await record(wrapper)
+    await wrapper.find('[data-testid="finish-btn"]').trigger('click')
+    await wrapper.find('[data-testid="summary-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="workout-summary"]').exists()).toBe(true)
+    expect(workouts.activeWorkout?.sets).toHaveLength(1)
+  })
+})

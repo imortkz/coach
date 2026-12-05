@@ -2,7 +2,7 @@ import { computed } from 'vue'
 import { Chart } from 'chart.js'
 import { useThemeStore } from '@/stores/theme'
 
-const NAMES = ['tx', 'mu', 'line', 'acct', 'ok', 'warn', 'danger', 'coach'] as const
+const NAMES = ['tx', 'mu', 'line', 's3', 'acct', 'ok', 'warn', 'danger', 'coach'] as const
 export type ChartPalette = Record<(typeof NAMES)[number], string>
 
 // Reads the design tokens from CSS so charts follow the active theme.
