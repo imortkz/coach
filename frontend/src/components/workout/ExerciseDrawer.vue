@@ -42,7 +42,7 @@ function memberLabel(block: DrawerBlock, i: number): string {
   <Transition name="drawer">
     <div v-if="open" data-testid="exercise-drawer" class="fixed inset-0 z-[60]">
       <div class="absolute inset-0 bg-black/60" @click="emit('close')" />
-      <div class="absolute bottom-0 inset-x-0 mx-auto max-w-md max-h-[85vh] flex flex-col bg-s1 rounded-t-[28px] border-t border-line">
+      <div class="absolute bottom-0 inset-x-0 mx-auto max-w-md max-h-[85vh] flex flex-col pb-[env(safe-area-inset-bottom)] bg-s1 rounded-t-[28px] border-t border-line">
         <div class="w-10 h-1 rounded-full bg-s3 mx-auto mt-2.5" />
         <div class="px-5 mt-3 flex justify-between items-center gap-3">
           <div class="text-lg font-bold text-tx truncate">{{ title }}</div>

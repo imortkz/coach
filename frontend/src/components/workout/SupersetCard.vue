@@ -387,13 +387,13 @@ function handleSecondary() {
     </div>
 
     <!-- Sticky footer: primary action + block navigation -->
-    <div class="sticky bottom-16 md:bottom-0 mt-auto pt-4 pb-2 bg-bg">
+    <div class="sticky bottom-[var(--tabbar-h)] mt-auto pt-2 pb-1 bg-bg">
       <button
         v-if="active"
         type="button"
         data-testid="record-btn"
         :disabled="submitting"
-        class="h-14 w-full rounded-2xl bg-acc text-black font-bold text-lg flex items-center justify-center disabled:opacity-60"
+        class="h-12 w-full rounded-2xl bg-acc text-black font-bold text-lg flex items-center justify-center disabled:opacity-60"
         @click="handleRecord"
       >
         ✓ {{ recordLabel }}

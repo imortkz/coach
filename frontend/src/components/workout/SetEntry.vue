@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SetStepper from './SetStepper.vue'
 
@@ -6,7 +7,7 @@ const { t } = useI18n()
 
 const RPE_VALUES = [6, 7, 8, 9, 10]
 
-defineProps<{
+const props = defineProps<{
   showRpe: boolean
   recommendation: string | null
   targetReps: number | null
@@ -18,6 +19,11 @@ const reps = defineModel<number | null>('reps', { required: true })
 const rpe = defineModel<number | null>('rpe', { required: true })
 
 const emit = defineEmits<{ secondary: [] }>()
+
+const secondaryLabel = computed(() => {
+  if (props.secondary === 'delete') return t('workout.delete_set')
+  return props.secondary === 'skip' ? t('workout.skip_set') : t('workout.remove_set')
+})
 </script>
 
 <template>
@@ -48,8 +54,19 @@ const emit = defineEmits<{ secondary: [] }>()
       />
     </div>
 
-    <div v-if="showRpe" data-testid="rpe-picker" class="mt-3">
-      <div class="text-[11px] text-mu mb-1.5">{{ t('workout.rpe_question') }}</div>
+    <div v-if="showRpe" data-testid="rpe-picker" class="mt-2">
+      <div class="mb-1.5 flex items-center justify-between gap-2">
+        <span class="text-[11px] text-mu">{{ t('workout.rpe_question') }}</span>
+        <button
+          v-if="secondary"
+          type="button"
+          data-testid="set-secondary"
+          class="h-8 px-2 -mr-2 text-xs font-medium text-danger rounded-lg"
+          @click="emit('secondary')"
+        >
+          {{ secondaryLabel }}
+        </button>
+      </div>
       <div class="grid grid-cols-5 gap-1.5 text-sm">
         <button
           v-for="n in RPE_VALUES"
@@ -57,7 +74,7 @@ const emit = defineEmits<{ secondary: [] }>()
           type="button"
           :data-testid="`rpe-${n}`"
           :aria-pressed="rpe === n"
-          class="h-11 rounded-xl text-center transition-colors"
+          class="h-10 rounded-xl text-center transition-colors"
           :class="rpe === n ? 'bg-acc text-black font-bold' : 'bg-s2 text-tx'"
           @click="rpe = rpe === n ? null : n"
         >
@@ -67,13 +84,13 @@ const emit = defineEmits<{ secondary: [] }>()
     </div>
 
     <button
-      v-if="secondary"
+      v-else-if="secondary"
       type="button"
       data-testid="set-secondary"
       class="mt-2 h-11 w-full text-xs font-medium text-danger rounded-xl hover:bg-danger/10 transition-colors"
       @click="emit('secondary')"
     >
-      {{ secondary === 'delete' ? t('workout.delete_set') : secondary === 'skip' ? t('workout.skip_set') : t('workout.remove_set') }}
+      {{ secondaryLabel }}
     </button>
   </div>
 </template>
