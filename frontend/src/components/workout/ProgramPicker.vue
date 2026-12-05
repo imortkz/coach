@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, computed } from 'vue'
+import { onMounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useProgramsStore } from '@/stores/programs'
 import { useRecentWorkoutsStore } from '@/stores/recent'
+import { useCoachStore } from '@/stores/coach'
 import { useDisplayName } from '@/composables/useDisplayName'
 import { daysSinceLast, lastDoneAt, nextProgram, volumeChange4w, workoutsThisWeek } from '@/lib/workoutStats'
 import CoachSlot from './CoachSlot.vue'
@@ -17,6 +18,7 @@ const emit = defineEmits<{
 
 const store = useProgramsStore()
 const recent = useRecentWorkoutsStore()
+const coach = useCoachStore()
 
 onMounted(() => {
   store.fetchPrograms()
@@ -39,6 +41,10 @@ const greeting = computed(() => {
 })
 
 const next = computed(() => nextProgram(programs.value, recent.workouts))
+// The coach's note about the next workout; empty (and never requested) when the coach is off.
+watch(() => next.value?.id, (id) => { if (id) void coach.loadPreWorkout(id) }, { immediate: true })
+const preNote = computed(() => (next.value && coach.active ? coach.preWorkout[next.value.id] ?? null : null))
+
 const others = computed(() => programs.value.filter((p) => p.id !== next.value?.id))
 
 const chips = computed(() =>
@@ -114,8 +120,15 @@ function lastDoneText(program: Program): string {
         </button>
       </div>
 
-      <!-- AI coach "before the workout" card lands here (later PR) -->
-      <CoachSlot class="mt-3" />
+      <CoachSlot v-if="preNote" class="mt-3">
+        <div data-testid="coach-pre-workout" class="rounded-2xl bg-s1 border border-coach/40 px-4 py-3">
+          <div class="flex items-center gap-2 text-coacht text-xs font-semibold">
+            <span class="w-5 h-5 rounded-full bg-coach/20 flex items-center justify-center text-[10px]">AI</span>
+            {{ t('coach.pre_label') }}
+          </div>
+          <p class="mt-2 text-[13.5px] leading-snug text-tx">{{ preNote.text }}</p>
+        </div>
+      </CoachSlot>
 
       <div class="mt-3 grid grid-cols-3 gap-2" data-testid="today-metrics">
         <div class="rounded-2xl bg-s1 border border-line p-3">

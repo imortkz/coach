@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useExercisesStore } from '@/stores/exercises'
+import { useCoachStore } from '@/stores/coach'
 import { useDisplayName } from '@/composables/useDisplayName'
 import { workingVolume } from '@/lib/workoutStats'
-import type { Workout } from '@/types'
+import type { CoachReview, Workout } from '@/types'
 
 const props = defineProps<{
   workout: Workout
@@ -21,6 +22,19 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const exercisesStore = useExercisesStore()
+const coach = useCoachStore()
+
+// The review is fetched the first time the card is opened (404 = there is none).
+const review = ref<CoachReview | null>(null)
+watch(
+  () => props.expanded,
+  async (open) => {
+    if (open && props.workout.completed_at && !review.value) review.value = await coach.fetchReview(props.workout.id)
+  },
+  { immediate: true },
+)
+const hasReview = computed(() => review.value !== null || coach.hasReview(props.workout.id))
+const BULLET_MARKS = { good: { mark: '↑', cls: 'text-ok' }, warn: { mark: '!', cls: 'text-warn' }, next: { mark: '→', cls: 'text-coacht' } } as const
 const { displayName } = useDisplayName()
 
 // Compute display fields from workout data
@@ -152,6 +166,11 @@ function onVersionBadgeClick() {
           </button>
         </div>
         <div class="flex items-center gap-3 text-xs text-mu">
+          <span
+            v-if="hasReview"
+            data-testid="review-badge"
+            class="text-[10px] font-medium text-coacht bg-coach/15 rounded-full px-1.5 py-0.5"
+          >{{ t('coach.review_badge') }}</span>
           <span>{{ t('programs.exercise_count', exerciseCount) }}</span>
           <span>{{ t('workout.set_count', totalSets) }}</span>
           <span v-if="durationDisplay">{{ durationDisplay }}</span>
@@ -186,6 +205,15 @@ function onVersionBadgeClick() {
     <!-- Expanded detail section -->
     <Transition name="expand">
       <div v-if="expanded" class="border-t border-line px-4 py-3 space-y-3">
+        <div v-if="review" data-testid="history-review" class="rounded-xl bg-s2 border border-coach/40 p-3">
+          <div class="text-[11px] font-semibold text-coacht">{{ t('coach.review_label') }}</div>
+          <div class="mt-2 space-y-1.5 text-xs leading-snug text-tx">
+            <div v-for="(bullet, index) in review.bullets" :key="index" class="flex gap-2">
+              <span :class="['font-bold w-3 shrink-0', BULLET_MARKS[bullet.type].cls]">{{ BULLET_MARKS[bullet.type].mark }}</span>
+              <span>{{ bullet.text }}</span>
+            </div>
+          </div>
+        </div>
         <div
           v-for="block in historyBlocks"
           :key="block.key"
@@ -236,6 +264,6 @@ function onVersionBadgeClick() {
 .expand-enter-to,
 .expand-leave-from {
   opacity: 1;
-  max-height: 500px;
+  max-height: 900px;
 }
 </style>

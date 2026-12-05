@@ -138,3 +138,49 @@ export interface ReportResponse {
   frequency_by_week: ReportFrequencyEntry[]
   personal_records: ReportPersonalRecord[]
 }
+
+// AI coach (see backend/app/coach). Messages are only ever read, never written, by the UI
+// except through the reply endpoint.
+export interface CoachPrefillAction {
+  type: 'prefill'
+  exercise_id: string
+  weight_kg: number | null
+  reps: number | null
+}
+
+export interface CoachOption {
+  label: string
+  action: CoachPrefillAction | null
+}
+
+export interface CoachMessage {
+  id: string
+  workout_id: string | null
+  program_id: string | null
+  kind: 'pre_workout' | 'tip' | 'question' | 'review' | 'reply'
+  role: 'coach' | 'user'
+  text: string
+  options: CoachOption[]
+  chosen_option: number | null
+  created_at: string
+}
+
+export type CoachFeel = 'drained' | 'ok' | 'more'
+
+export interface CoachBullet {
+  type: 'good' | 'warn' | 'next'
+  text: string
+}
+
+export interface CoachReview {
+  id: string
+  workout_id: string
+  bullets: CoachBullet[]
+  feel: CoachFeel | null
+  created_at: string
+}
+
+export interface DraftOverride {
+  weight_kg: number | null
+  reps: number | null
+}

@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useWorkoutsStore } from '@/stores/workouts'
 import { useProgramsStore } from '@/stores/programs'
+import { useCoachStore } from '@/stores/coach'
 import { useRestTimer } from '@/composables/useRestTimer'
 import { useDisplayName } from '@/composables/useDisplayName'
 import { useSwipeNav } from '@/composables/useSwipeNav'
@@ -15,20 +16,26 @@ import ExerciseCard from './ExerciseCard.vue'
 import SupersetCard from './SupersetCard.vue'
 import RestTimer from './RestTimer.vue'
 import type { RestNext } from './restNext'
+import type { LoggedSet } from './loggedSet'
+import CoachCard from './CoachCard.vue'
 import UndoToast from './UndoToast.vue'
 import WorkoutSummary from './WorkoutSummary.vue'
 import ProgramPicker from './ProgramPicker.vue'
 import BlockNav from './BlockNav.vue'
+import ConfirmSheet from './ConfirmSheet.vue'
 import ExerciseDrawer, { type DrawerBlock } from './ExerciseDrawer.vue'
 
 const { t } = useI18n()
 const { displayName } = useDisplayName()
 const workoutsStore = useWorkoutsStore()
 const programsStore = useProgramsStore()
+const coach = useCoachStore()
 
 const program = ref<Program | null>(null)
 const finishing = ref(false)
 const showSummary = ref(false)
+// The workout is saved but the summary stays open for the coach's review.
+const summarySaved = ref(false)
 const restTimerSeconds = ref(120)
 const restTimer = useRestTimer(restTimerSeconds.value)
 
@@ -77,6 +84,11 @@ function showUndoToastFn(message: string, undoFn: () => void, deleteFn: () => vo
 }
 
 onMounted(async () => {
+  // Fresh coach state for this workout; the status lookup is cached for the session.
+  coach.resetTip()
+  coach.resetReview()
+  void coach.ensureStatus()
+
   // Tick every second so the duration clock stays live
   tickInterval = setInterval(() => {
     now.value = Date.now()
@@ -98,6 +110,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  coach.resetTip()
+  coach.resetReview()
   if (advanceTimeoutId !== null) clearTimeout(advanceTimeoutId)
   if (tickInterval !== null) {
     clearInterval(tickInterval)
@@ -289,12 +303,23 @@ function handleAddSet(exerciseId: string) {
 // Round of the superset that has just been finished, shown on the rest screen.
 const restRound = ref<{ n: number; total: number } | null>(null)
 
-function handleSetLogged() {
+function handleSetLogged(logged: LoggedSet) {
+  // Advice for the previous set is out of date as soon as a new one is logged.
+  coach.resetTip()
   // Start rest timer after a set is logged (unless disabled for this program)
   if (!timerDisabled.value) {
     const state = blockStates.value[focusIndex.value]
     restRound.value = currentBlock.value?.group && state ? roundProgress(state.rowsByMember.flat()) : null
     restTimer.start(restTimerSeconds.value)
+    // The coach only speaks during a rest, and never holds it up.
+    if (workoutsStore.activeWorkout) {
+      void coach.requestTip({
+        workoutId: workoutsStore.activeWorkout.id,
+        lastSetId: logged.setId,
+        exerciseId: logged.exerciseId,
+        supersetGroup: logged.supersetGroup,
+      })
+    }
   }
 }
 
@@ -406,15 +431,25 @@ function handleRemoveBlock(index: number) {
 // Discard workout state
 const discarding = ref(false)
 
+const showDiscardConfirm = ref(false)
+
+// The ✕ reads as "close", so with logged sets ask first (in-app sheet).
 function handleDiscard() {
   if (!workoutsStore.activeWorkout) return
-  // The ✕ reads as "close", so guard against losing logged sets by accident.
-  if (
-    workoutsStore.activeWorkout.sets.length > 0 &&
-    !window.confirm(t('workout.discard_confirm', { n: workoutsStore.activeWorkout.sets.length }))
-  ) {
+  if (workoutsStore.activeWorkout.sets.length > 0) {
+    showDiscardConfirm.value = true
     return
   }
+  discardWorkout()
+}
+
+function confirmDiscard() {
+  showDiscardConfirm.value = false
+  discardWorkout()
+}
+
+function discardWorkout() {
+  if (!workoutsStore.activeWorkout) return
   const workoutId = workoutsStore.activeWorkout.id
   discarding.value = true
 
@@ -452,15 +487,29 @@ function handleFinish() {
 async function handleConfirmFinish() {
   finishing.value = true
   try {
-    await workoutsStore.completeWorkout()
-    workoutsStore.activeWorkout = null
-    workoutsStore.preFill = {}
-    showSummary.value = false
+    const completed = await workoutsStore.completeWorkout()
+    await coach.ensureStatus()
+    if (coach.reviewWanted) {
+      // Keep the summary open: the review is requested now and shown when it arrives.
+      coach.resetTip()
+      summarySaved.value = true
+      void coach.requestReview(completed.id)
+    } else {
+      handleCloseSummary()
+    }
   } catch {
     // error set in store
   } finally {
     finishing.value = false
   }
+}
+
+function handleCloseSummary() {
+  coach.resetReview()
+  workoutsStore.activeWorkout = null
+  workoutsStore.preFill = {}
+  showSummary.value = false
+  summarySaved.value = false
 }
 
 function handleCancelFinish() {
@@ -510,8 +559,10 @@ const durationText = computed(() => {
       :program-name="program?.name ?? t('workout.default_program_name')"
       :exercise-names="exerciseNames"
       :saving="finishing"
+      :saved="summarySaved"
       @confirm="handleConfirmFinish"
       @cancel="handleCancelFinish"
+      @close="handleCloseSummary"
     />
 
     <template v-if="!discarding">
@@ -596,6 +647,9 @@ const durationText = computed(() => {
           @remove-extra="handleRemoveExtra"
           @remove-template="handleRemoveTemplate"
         >
+          <template #coach>
+            <CoachCard variant="tail" />
+          </template>
           <template #nav>
             <BlockNav :prev-label="prevLabel" :next-label="nextLabel" @prev="goPrev" @next="goNext" @all="showDrawer = true" />
           </template>
@@ -616,6 +670,9 @@ const durationText = computed(() => {
           @remove-extra="handleRemoveExtra"
           @remove-template="handleRemoveTemplate"
         >
+          <template #coach>
+            <CoachCard variant="tail" />
+          </template>
           <template #nav>
             <BlockNav :prev-label="prevLabel" :next-label="nextLabel" @prev="goPrev" @next="goNext" @all="showDrawer = true" />
           </template>
@@ -656,6 +713,15 @@ const durationText = computed(() => {
       :visible="undoToast !== null"
       offset-class="top-24"
       @undo="undoToast?.undo()"
+    />
+    <ConfirmSheet
+      :open="showDiscardConfirm"
+      :title="t('workout.discard_title') + '?'"
+      :message="t('workout.discard_confirm', { n: workoutsStore.activeWorkout?.sets.length ?? 0 })"
+      :confirm-label="t('workout.discard')"
+      :cancel-label="t('workout.discard_keep')"
+      @confirm="confirmDiscard"
+      @cancel="showDiscardConfirm = false"
     />
   </div>
 </template>

@@ -2,7 +2,9 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RestNext } from './restNext'
+import { useCoachStore } from '@/stores/coach'
 import CoachSlot from './CoachSlot.vue'
+import CoachCard from './CoachCard.vue'
 
 const props = defineProps<{
   remaining: number
@@ -18,6 +20,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const coach = useCoachStore()
 
 const RADIUS = 45
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
@@ -113,7 +116,9 @@ const dashOffset = computed(() => {
     </div>
 
     <div class="mt-auto w-full pt-6">
-      <CoachSlot />
+      <CoachSlot v-if="coach.showRestCard">
+        <CoachCard variant="rest" />
+      </CoachSlot>
     </div>
   </div>
 </template>
