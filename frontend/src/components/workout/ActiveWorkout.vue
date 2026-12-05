@@ -435,7 +435,7 @@ const durationText = computed(() => {
 <template>
   <div
     ref="rootEl"
-    class="max-w-md mx-auto flex flex-col min-h-[calc(100dvh-9rem)]"
+    class="max-w-md mx-auto flex flex-col -mt-4 min-h-[calc(100dvh-7.5rem)]"
     :class="restTimer.isRunning.value && 'pb-24'"
   >
     <!-- Workout Summary modal -->

@@ -30,37 +30,36 @@ function onInput(event: Event) {
 </script>
 
 <template>
-  <div class="rounded-2xl bg-s2 p-3">
-    <div class="text-[11px] text-mu text-center">{{ label }}</div>
-    <div class="flex items-center justify-between mt-1 gap-1">
+  <div class="rounded-2xl bg-s2 p-2.5">
+    <div class="text-[11px] text-mu text-center">{{ label }}<template v-if="hint"> · {{ hint }}</template></div>
+    <input
+      :data-testid="`${testid}-input`"
+      type="number"
+      :inputmode="decimal ? 'decimal' : 'numeric'"
+      :value="modelValue ?? ''"
+      placeholder="--"
+      class="mt-0.5 min-w-0 w-full text-center text-4xl font-bold bg-transparent text-tx focus:outline-none"
+      @input="onInput"
+    />
+    <div class="mt-1 grid grid-cols-2 gap-2">
       <button
         type="button"
         :data-testid="`${testid}-dec`"
         :aria-label="t('workout.decrease')"
-        class="w-11 h-11 shrink-0 rounded-xl bg-s3 flex items-center justify-center text-xl text-tx active:opacity-70"
+        class="h-11 rounded-xl bg-s3 flex items-center justify-center text-xl text-tx active:opacity-70"
         @click="bump(-1)"
       >
         −
       </button>
-      <input
-        :data-testid="`${testid}-input`"
-        type="number"
-        :inputmode="decimal ? 'decimal' : 'numeric'"
-        :value="modelValue ?? ''"
-        placeholder="--"
-        class="min-w-0 w-full text-center text-4xl font-bold bg-transparent text-tx focus:outline-none"
-        @input="onInput"
-      />
       <button
         type="button"
         :data-testid="`${testid}-inc`"
         :aria-label="t('workout.increase')"
-        class="w-11 h-11 shrink-0 rounded-xl bg-s3 flex items-center justify-center text-xl text-tx active:opacity-70"
+        class="h-11 rounded-xl bg-s3 flex items-center justify-center text-xl text-tx active:opacity-70"
         @click="bump(1)"
       >
         +
       </button>
     </div>
-    <div v-if="hint" class="text-[10px] text-mu text-center mt-1">{{ hint }}</div>
   </div>
 </template>

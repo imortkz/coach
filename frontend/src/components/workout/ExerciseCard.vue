@@ -219,26 +219,24 @@ function handleSecondary() {
           <span v-if="row.loggedSet" class="text-ok">✓</span>
         </span>
       </button>
-      <div
-        v-if="lastTime"
-        data-testid="last-time"
-        class="px-3 py-2 text-[11px] text-mu border-t border-line"
-      >
-        {{ t('workout.last_time_full', { sets: lastTime }) }}
+      <div class="flex items-center justify-between gap-2 pl-3 border-t border-line">
+        <span v-if="lastTime" data-testid="last-time" class="text-[11px] leading-tight text-mu min-w-0 py-1">
+          {{ t('workout.last_time_full', { sets: lastTime }) }}
+        </span>
+        <span v-else />
+        <button
+          type="button"
+          data-testid="add-set"
+          class="h-11 px-3 shrink-0 text-sm text-acct font-medium hover:bg-acc/10 transition-colors"
+          @click="emit('addSet', exercise.id)"
+        >
+          {{ t('workout.add_set') }}
+        </button>
       </div>
     </div>
 
-    <button
-      type="button"
-      data-testid="add-set"
-      class="mt-1 h-11 w-full text-sm text-acct font-medium rounded-xl hover:bg-acc/10 transition-colors"
-      @click="emit('addSet', exercise.id)"
-    >
-      {{ t('workout.add_set') }}
-    </button>
-
     <!-- Entry for the set in focus -->
-    <div v-if="activeRow" class="mt-2">
+    <div v-if="activeRow" class="mt-3">
       <SetEntry
         v-model:weight="draft.weight.value"
         v-model:reps="draft.reps.value"

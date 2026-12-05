@@ -480,9 +480,9 @@ onMounted(async () => {
                 <div
                   v-for="(set, setIdx) in ex.sets"
                   :key="setIdx"
-                  class="flex items-center gap-3 text-sm"
+                  class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
                 >
-                  <span class="text-mu w-12 shrink-0">{{ t('programs.set_n', { n: setIdx + 1 }) }}</span>
+                  <span class="text-mu w-16 shrink-0 whitespace-nowrap">{{ t('programs.set_n', { n: setIdx + 1 }) }}</span>
 
                   <div class="flex items-center gap-1">
                     <input
