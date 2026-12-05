@@ -13,7 +13,7 @@ const router = createRouter({
     },
     {
       path: '/',
-      redirect: '/exercises',
+      redirect: '/workout',
     },
     {
       path: '/exercises',

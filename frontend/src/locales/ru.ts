@@ -1,11 +1,12 @@
 export default {
   nav: {
-    exercises: 'Каталог',
-    programs: 'Планы',
-    workout: 'Тренинг',
+    today: 'Сегодня',
+    programs: 'Программы',
+    progress: 'Прогресс',
+    profile: 'Профиль',
+    exercises: 'Упражнения',
     history: 'История',
     report: 'Отчёт',
-    settings: 'Настройки',
   },
   muscle_groups: {
     Chest: 'Грудь',
@@ -164,10 +165,14 @@ export default {
     empty_prs: 'Пока нет рекордов — залогируй несколько подходов.',
   },
   settings: {
-    title: 'Настройки',
+    title: 'Профиль',
     language_label: 'Язык',
     language_en: 'English',
     language_ru: 'Русский',
     language_saved: 'Сохранено',
+    theme_label: 'Тема',
+    theme_auto: 'Авто',
+    theme_light: 'Светлая',
+    theme_dark: 'Тёмная',
   },
 }
