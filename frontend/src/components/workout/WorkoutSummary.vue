@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useWorkoutSummary } from '@/composables/useWorkoutSummary'
 import { parseUtc } from '@/lib/workoutStats'
 import CoachReviewSlot from './CoachReviewSlot.vue'
+import CoachReviewCard from './CoachReviewCard.vue'
 import type { Workout } from '@/types'
 
 const { t } = useI18n()
@@ -13,6 +14,8 @@ const props = defineProps<{
   programName: string
   exerciseNames: Record<string, string>
   saving?: boolean
+  // The workout is already saved (the coach review is on its way): only "Close" is left.
+  saved?: boolean
 }>()
 
 // Shown before the workout is completed: "Save" confirms, "Back" returns to the
@@ -20,7 +23,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   confirm: []
   cancel: []
+  close: []
 }>()
+
 
 const { load, volume, setCount, volumeDelta, records } = useWorkoutSummary(toRef(props, 'workout'))
 onMounted(load)
@@ -56,7 +61,7 @@ function recordName(id: string): string {
 <template>
   <div class="fixed inset-0 z-[60] bg-bg overflow-y-auto" data-testid="workout-summary">
     <div class="max-w-md mx-auto px-5 pt-6 pb-40">
-      <p class="text-acct text-sm font-semibold">{{ t('summary.ready') }}</p>
+      <p class="text-acct text-sm font-semibold">{{ saved ? '✓ ' + t('coach.saved') : t('summary.ready') }}</p>
       <h2 class="text-2xl font-bold text-tx mt-1">{{ programName }} · {{ durationText }}</h2>
 
       <div class="mt-4 grid grid-cols-3 gap-2">
@@ -87,12 +92,23 @@ function recordName(id: string): string {
         </div>
       </div>
 
-      <!-- AI coach review lands here (later PR) -->
-      <CoachReviewSlot class="mt-3" />
+      <CoachReviewSlot v-if="saved">
+        <CoachReviewCard :workout-id="workout.id" />
+      </CoachReviewSlot>
     </div>
 
     <div class="fixed bottom-0 inset-x-0 bg-bg/95 border-t border-line pb-[env(safe-area-inset-bottom)]">
-      <div class="max-w-md mx-auto px-5 py-3 flex gap-3">
+      <div v-if="saved" class="max-w-md mx-auto px-5 py-3">
+        <button
+          type="button"
+          data-testid="summary-close"
+          class="w-full h-12 text-sm font-semibold text-tx bg-s2 rounded-2xl hover:bg-s3 transition-colors"
+          @click="emit('close')"
+        >
+          {{ t('coach.close') }}
+        </button>
+      </div>
+      <div v-else class="max-w-md mx-auto px-5 py-3 flex gap-3">
         <button
           type="button"
           data-testid="summary-cancel"

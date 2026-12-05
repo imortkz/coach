@@ -55,6 +55,36 @@
           {{ t('settings.language_saved') }}
         </p>
       </div>
+
+      <div data-testid="coach-settings">
+        <label class="block text-sm font-medium text-mu mb-3">
+          {{ t('coach.section_title') }}
+        </label>
+        <p v-if="coach.enabled === false" data-testid="coach-disabled" class="text-sm text-mu">
+          {{ t('coach.disabled_server') }}
+        </p>
+        <div class="rounded-xl border border-line divide-y divide-line text-sm" :class="!coach.active && 'opacity-50'">
+          <div v-for="row in COACH_TOGGLES" :key="row.key" class="px-4 py-3 flex items-center justify-between gap-3">
+            <span class="text-tx">{{ t('coach.' + row.label) }}</span>
+            <button
+              type="button"
+              role="switch"
+              :data-testid="`coach-toggle-${row.key}`"
+              :aria-checked="row.value()"
+              :aria-label="t('coach.' + row.label)"
+              :disabled="!coach.active"
+              class="relative w-11 h-6 shrink-0 rounded-full transition-colors"
+              :class="row.value() ? 'bg-acc' : 'bg-s3'"
+              @click="row.set(!row.value())"
+            >
+              <span
+                class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform"
+                :class="row.value() && 'translate-x-5'"
+              />
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -64,10 +94,18 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore, type Language } from '@/stores/settings'
 import { useThemeStore, type ThemeMode } from '@/stores/theme'
+import { useCoachStore } from '@/stores/coach'
 
 const { t } = useI18n()
 const settings = useSettingsStore()
 const theme = useThemeStore()
+const coach = useCoachStore()
+void coach.ensureStatus()
+
+const COACH_TOGGLES = [
+  { key: 'tips', label: 'setting_tips', value: () => coach.tipsOn, set: (v: boolean) => coach.setTipsOn(v) },
+  { key: 'review', label: 'setting_review', value: () => coach.reviewOn, set: (v: boolean) => coach.setReviewOn(v) },
+]
 
 const THEME_MODES: ThemeMode[] = ['auto', 'light', 'dark']
 const LANGUAGES: Language[] = ['en', 'ru']

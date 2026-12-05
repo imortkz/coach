@@ -7,6 +7,7 @@ import { useDisplayName } from '@/composables/useDisplayName'
 import { buildSetRows, firstOpenRow, setLabels, setProgress } from '@/composables/useSetRows'
 import { useSetDraft, recommendationFor, lastTimeSummary, type DraftSource } from '@/composables/useSetDraft'
 import SetEntry from './SetEntry.vue'
+import type { LoggedSet } from './loggedSet'
 
 const { t } = useI18n()
 const { displayName } = useDisplayName()
@@ -27,7 +28,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   addSet: [exerciseId: string]
-  setLogged: []
+  setLogged: [payload: LoggedSet]
   deleteSet: [setId: string]
   removeExtra: [exerciseId: string, setNumber: number]
   removeTemplate: [payload: { exerciseId: string; setNumber: number }]
@@ -66,11 +67,19 @@ const activeRow = computed(() => {
   return selected ?? firstOpenRow(setRows.value)
 })
 
+// The coach's proposal applies to the next open set only, not to one tapped for editing.
+const coachOverride = computed(() => {
+  const row = activeRow.value
+  if (!row || row.loggedSet || row.setNumber !== firstOpenRow(setRows.value)?.setNumber) return null
+  return workoutsStore.draftOverrides[props.exercise.id] ?? null
+})
+
 const draftSource = computed<DraftSource | null>(() => activeRow.value && {
   exerciseId: props.exercise.id,
   row: activeRow.value,
   suggestion: exerciseSuggestion.value,
   showSuggestion: activeRow.value.setNumber === suggestionSetNumber.value,
+  override: coachOverride.value,
 })
 
 const draft = useSetDraft(draftSource)
@@ -109,7 +118,7 @@ async function handleRecord() {
         rpe: draft.rpe.value,
       })
     } else {
-      await workoutsStore.logSet({
+      const created = await workoutsStore.logSet({
         exercise_id: props.exercise.id,
         set_number: row.setNumber,
         weight_kg: draft.weight.value,
@@ -117,7 +126,7 @@ async function handleRecord() {
         is_warmup: row.isWarmup,
         rpe: row.showRpe ? draft.rpe.value : null,
       })
-      emit('setLogged')
+      emit('setLogged', { setId: created.id, exerciseId: props.exercise.id, supersetGroup: null })
     }
     selectedSetNumber.value = null
   } catch {
@@ -234,6 +243,9 @@ function handleSecondary() {
         </button>
       </div>
     </div>
+
+    <!-- Coach advice that outlived the rest -->
+    <slot name="coach" />
 
     <!-- Entry for the set in focus -->
     <div v-if="activeRow" class="mt-3">

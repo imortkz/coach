@@ -3,10 +3,11 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useWorkoutsStore } from '@/stores/workouts'
 import { useDisplayName } from '@/composables/useDisplayName'
-import { buildSetRows, setProgress, type SetRowData } from '@/composables/useSetRows'
+import { buildSetRows, firstOpenRow, setProgress, type SetRowData } from '@/composables/useSetRows'
 import { useSetDraft, recommendationFor, type DraftSource } from '@/composables/useSetDraft'
 import type { PreFillSet, ProgramExercise, WorkoutSet } from '@/types'
 import SetEntry from './SetEntry.vue'
+import type { LoggedSet } from './loggedSet'
 
 const props = withDefaults(defineProps<{
   members: ProgramExercise[]
@@ -21,7 +22,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   addSet: [exerciseId: string]
-  setLogged: []
+  setLogged: [payload: LoggedSet]
   deleteSet: [setId: string]
   removeExtra: [exerciseId: string, setNumber: number]
   removeTemplate: [payload: { exerciseId: string; setNumber: number }]
@@ -114,11 +115,21 @@ const activeRoundIndex = computed(() => {
 })
 const activeRound = computed(() => rounds.value[activeRoundIndex.value] ?? null)
 
+// The coach's proposal applies to the member's next open set only.
+const coachOverride = computed(() => {
+  const item = active.value
+  if (!item || item.row.loggedSet) return null
+  const rows = rowsByMember.value.find((entry) => entry.member === item.member)?.rows ?? []
+  if (item.row.setNumber !== firstOpenRow(rows)?.setNumber) return null
+  return workoutsStore.draftOverrides[item.member.exercise_id] ?? null
+})
+
 const draftSource = computed<DraftSource | null>(() => active.value && {
   exerciseId: active.value.member.exercise_id,
   row: active.value.row,
   suggestion: workoutsStore.suggestions[active.value.member.exercise_id] ?? null,
   showSuggestion: active.value.row.setNumber === suggestionSetNumber(active.value.member),
+  override: coachOverride.value,
 })
 
 const draft = useSetDraft(draftSource)
@@ -206,9 +217,10 @@ async function handleRecord() {
       })
     } else {
       const round = activeRound.value!
-      await workoutsStore.logSet({
+      const group = props.members[0]?.superset_group ?? null
+      const created = await workoutsStore.logSet({
         exercise_id: member.exercise_id,
-        superset_group: props.members[0]?.superset_group ?? null,
+        superset_group: group,
         set_number: row.setNumber,
         weight_kg: draft.weight.value,
         reps: draft.reps.value,
@@ -216,7 +228,9 @@ async function handleRecord() {
         rpe: row.showRpe ? draft.rpe.value : null,
       })
       // Rest starts only once the whole round is done, whatever order it was logged in.
-      if (round.items.every((it) => it === item || it.row.loggedSet)) emit('setLogged')
+      if (round.items.every((it) => it === item || it.row.loggedSet)) {
+        emit('setLogged', { setId: created.id, exerciseId: member.exercise_id, supersetGroup: group })
+      }
     }
     selected.value = null
   } catch {
@@ -248,6 +262,9 @@ function handleSecondary() {
       </span>
       <span v-else class="text-xs font-medium text-ok">✓ {{ t('workout.all_done') }}</span>
     </div>
+
+    <!-- Coach advice that outlived the rest -->
+    <slot name="coach" />
 
     <!-- Members: finished/other ones collapsed, the active one expanded -->
     <div class="mt-3">
