@@ -46,7 +46,7 @@ function onInput(event: Event) {
         type="button"
         :data-testid="`${testid}-dec`"
         :aria-label="t('workout.decrease')"
-        class="h-11 rounded-xl bg-s3 flex items-center justify-center text-xl text-tx active:opacity-70"
+        class="h-10 rounded-xl bg-s3 flex items-center justify-center text-xl text-tx active:opacity-70"
         @click="bump(-1)"
       >
         −
@@ -55,7 +55,7 @@ function onInput(event: Event) {
         type="button"
         :data-testid="`${testid}-inc`"
         :aria-label="t('workout.increase')"
-        class="h-11 rounded-xl bg-s3 flex items-center justify-center text-xl text-tx active:opacity-70"
+        class="h-10 rounded-xl bg-s3 flex items-center justify-center text-xl text-tx active:opacity-70"
         @click="bump(1)"
       >
         +

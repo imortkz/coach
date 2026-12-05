@@ -12,7 +12,7 @@ const emit = defineEmits<{ prev: []; next: []; all: [] }>()
 </script>
 
 <template>
-  <div class="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs text-mu">
+  <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs text-mu">
     <button
       type="button"
       data-testid="nav-prev"

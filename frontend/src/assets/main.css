@@ -27,6 +27,14 @@
 
 :root {
   color-scheme: light;
+  /* Height of the fixed mobile tab bar incl. the iOS home-indicator inset (PWA). */
+  --tabbar-h: calc(4rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  :root {
+    --tabbar-h: 0px;
+  }
 }
 
 :root.dark {

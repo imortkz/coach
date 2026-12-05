@@ -42,12 +42,12 @@ function isActive(item: (typeof navItems)[number]): boolean {
     </nav>
 
     <!-- Main content -->
-    <main class="max-w-5xl mx-auto px-4 py-6 pb-20 md:pb-6">
+    <main class="max-w-5xl mx-auto px-4 py-6 pb-[calc(var(--tabbar-h)+1rem)] md:pb-6">
       <RouterView />
     </main>
 
     <!-- Mobile bottom tab bar -->
-    <nav class="fixed bottom-0 left-0 right-0 md:hidden bg-s1 border-t border-line z-50">
+    <nav class="fixed bottom-0 left-0 right-0 md:hidden bg-s1 border-t border-line z-50 pb-[env(safe-area-inset-bottom)]">
       <div class="flex items-center justify-around h-16">
         <RouterLink
           v-for="item in navItems"

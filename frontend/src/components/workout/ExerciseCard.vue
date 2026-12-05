@@ -178,7 +178,7 @@ function handleSecondary() {
     </div>
 
     <!-- Sets table -->
-    <div class="mt-4 rounded-2xl bg-s1 border border-line overflow-hidden text-sm">
+    <div class="mt-3 rounded-2xl bg-s1 border border-line overflow-hidden text-sm">
       <div class="grid grid-cols-[36px_1fr_1fr_54px_36px] px-3 py-2 text-[11px] text-mu border-b border-line">
         <span>{{ t('workout.col_set') }}</span>
         <span>{{ t('workout.col_weight') }}</span>
@@ -192,7 +192,7 @@ function handleSecondary() {
         type="button"
         :data-testid="`set-row-${row.setNumber}`"
         :aria-current="row.setNumber === activeRow?.setNumber ? 'true' : undefined"
-        class="grid w-full grid-cols-[36px_1fr_1fr_54px_36px] items-center px-3 min-h-[44px] text-left tabular-nums border-l-2 transition-colors"
+        class="grid w-full grid-cols-[36px_1fr_1fr_54px_36px] items-center px-3 min-h-10 text-left tabular-nums border-l-2 transition-colors"
         :class="[
           row.setNumber === activeRow?.setNumber ? 'bg-acc/10 border-acc' : 'border-transparent',
           row.loggedSet || row.setNumber === activeRow?.setNumber ? 'text-tx' : 'text-mu/60',
@@ -227,7 +227,7 @@ function handleSecondary() {
         <button
           type="button"
           data-testid="add-set"
-          class="h-11 px-3 shrink-0 text-sm text-acct font-medium hover:bg-acc/10 transition-colors"
+          class="h-10 px-3 shrink-0 text-sm text-acct font-medium hover:bg-acc/10 transition-colors"
           @click="emit('addSet', exercise.id)"
         >
           {{ t('workout.add_set') }}
@@ -253,13 +253,13 @@ function handleSecondary() {
     </p>
 
     <!-- Sticky footer: primary action + block navigation -->
-    <div class="sticky bottom-16 md:bottom-0 mt-auto pt-4 pb-2 bg-bg">
+    <div class="sticky bottom-[var(--tabbar-h)] mt-auto pt-2 pb-1 bg-bg">
       <button
         v-if="activeRow"
         type="button"
         data-testid="record-btn"
         :disabled="submitting"
-        class="h-14 w-full rounded-2xl bg-acc text-black font-bold text-lg flex items-center justify-center disabled:opacity-60"
+        class="h-12 w-full rounded-2xl bg-acc text-black font-bold text-lg flex items-center justify-center disabled:opacity-60"
         @click="handleRecord"
       >
         ✓ {{ isEditing ? t('workout.save_set') : t('workout.log_set') }}
