@@ -1,8 +1,12 @@
 <script setup lang="ts">
-defineProps<{
+withDefaults(defineProps<{
   message: string
   visible: boolean
-}>()
+  // Placement; the workout screen moves it clear of its bottom action bar.
+  offsetClass?: string
+}>(), {
+  offsetClass: 'bottom-20 sm:bottom-4',
+})
 
 const emit = defineEmits<{
   undo: []
@@ -13,7 +17,8 @@ const emit = defineEmits<{
   <Transition name="slide-up-toast">
     <div
       v-if="visible"
-      class="fixed left-0 right-0 z-50 flex justify-center bottom-20 sm:bottom-4"
+      class="fixed left-0 right-0 z-50 flex justify-center"
+      :class="offsetClass"
     >
       <div class="mx-4 bg-tx text-bg rounded-lg shadow-lg px-4 py-3 flex items-center gap-3 max-w-md">
         <span class="text-sm flex-1">{{ message }}</span>

@@ -1,15 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 
 import SupersetCard from '@/components/workout/SupersetCard.vue'
-import SetRow from '@/components/workout/SetRow.vue'
 import { useWorkoutsStore } from '@/stores/workouts'
 import en from '@/locales/en'
 import type { ProgramExercise, WorkoutSet } from '@/types'
-
-type SetRowWrapper = VueWrapper<InstanceType<typeof SetRow>>
 
 function member(
   id: string,
@@ -80,11 +77,12 @@ describe('SupersetCard', () => {
     ]))
   })
 
-  it('renders rounds and emits setLogged only after the final member of a round', async () => {
+  function mountSuperset(overrides: Partial<{
+    loggedSets: WorkoutSet[]
+    skippedTemplateSets: Set<string>
+  }> = {}) {
     const pinia = createPinia()
     setActivePinia(pinia)
-    const store = useWorkoutsStore()
-    const logSet = vi.spyOn(store, 'logSet').mockResolvedValue(logged('bench'))
     const wrapper = mount(SupersetCard, {
       props: {
         members: [member('bench', 'Bench'), member('row', 'Row')],
@@ -92,6 +90,8 @@ describe('SupersetCard', () => {
         preFill: {},
         extraSetNumbers: [],
         skippedTemplateSets: new Set<string>(),
+        letter: 'A',
+        ...overrides,
       },
       global: {
         plugins: [
@@ -100,106 +100,85 @@ describe('SupersetCard', () => {
         ],
       },
     })
+    return { wrapper, store: useWorkoutsStore() }
+  }
+
+  it('renders rounds and emits setLogged only after the final member of a round', async () => {
+    const { wrapper, store } = mountSuperset()
+    const logSet = vi.spyOn(store, 'logSet').mockResolvedValue(logged('bench'))
 
     expect(wrapper.findAll('[data-testid^="superset-round-"]')).toHaveLength(2)
-    expect(wrapper.find('[data-testid="superset-round-1"]').findAllComponents(SetRow)).toHaveLength(2)
+    expect(wrapper.find('[data-testid="superset-cell-bench-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="superset-cell-row-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="record-btn"]').text()).toContain('Log A1 → A2')
 
-    const firstRow = wrapper.findAllComponents(SetRow).find(
-      (row) => row.props('exerciseId') === 'bench' && row.props('setNumber') === 1,
-    )!
-    firstRow.vm.$emit('complete', {
-      exercise_id: 'bench', set_number: 1, weight_kg: 60, reps: 8, is_warmup: false,
-    })
+    await wrapper.find('[data-testid="record-btn"]').trigger('click')
     await flushPromises()
     expect(wrapper.emitted('setLogged')).toBeUndefined()
-    expect(logSet.mock.calls[0][0].superset_group).toBe('group-1')
+    expect(logSet.mock.calls[0][0]).toMatchObject({ exercise_id: 'bench', set_number: 1, superset_group: 'group-1' })
 
     await wrapper.setProps({ loggedSets: [logged('bench')] })
-    const finalRow = wrapper.findAllComponents(SetRow).find(
-      (row) => row.props('exerciseId') === 'row' && row.props('setNumber') === 1,
-    )!
-    finalRow.vm.$emit('complete', {
-      exercise_id: 'row', set_number: 1, weight_kg: 60, reps: 8, is_warmup: false,
-    })
+    expect(wrapper.find('[data-testid="superset-member-row"]').attributes('data-active')).toBe('true')
+    expect(wrapper.find('[data-testid="record-btn"]').text()).toContain('Log A2 → rest')
+    await wrapper.find('[data-testid="record-btn"]').trigger('click')
     await flushPromises()
+    expect(logSet.mock.calls[1][0]).toMatchObject({ exercise_id: 'row', set_number: 1 })
     expect(wrapper.emitted('setLogged')).toHaveLength(1)
   })
 
   it('keeps the remaining rows in their numbered rounds when a member set is skipped', async () => {
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const store = useWorkoutsStore()
+    const { wrapper, store } = mountSuperset({ skippedTemplateSets: new Set(['bench:1']) })
     vi.spyOn(store, 'logSet').mockResolvedValue(logged('row'))
-    const wrapper = mount(SupersetCard, {
-      props: {
-        members: [member('bench', 'Bench'), member('row', 'Row')],
-        loggedSets: [],
-        preFill: {},
-        extraSetNumbers: [],
-        skippedTemplateSets: new Set(['bench:1']),
-      },
-      global: {
-        plugins: [
-          pinia,
-          createI18n({ legacy: false, locale: 'en', messages: { en } }),
-        ],
-      },
-    })
 
-    const round1 = wrapper.find('[data-testid="superset-round-1"]')
-    const round2 = wrapper.find('[data-testid="superset-round-2"]')
-    expect(round1.findAllComponents(SetRow).map((row: SetRowWrapper) => [row.props('exerciseId'), row.props('setNumber')]))
-      .toEqual([['row', 1]])
-    expect(round2.findAllComponents(SetRow).map((row: SetRowWrapper) => [row.props('exerciseId'), row.props('setNumber')]))
-      .toEqual([['bench', 2], ['row', 2]])
+    expect(wrapper.find('[data-testid="superset-cell-bench-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="superset-cell-row-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="superset-cell-bench-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="superset-cell-row-2"]').exists()).toBe(true)
 
-    round1.findComponent(SetRow).vm.$emit('complete', {
-      exercise_id: 'row', set_number: 1, weight_kg: 60, reps: 8, is_warmup: false,
-    })
+    // Round 1 only has the row member, so logging it completes the round.
+    await wrapper.find('[data-testid="record-btn"]').trigger('click')
     await flushPromises()
     expect(wrapper.emitted('setLogged')).toHaveLength(1)
   })
 
   it('starts rest only when a round becomes complete after members are logged out of order', async () => {
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const store = useWorkoutsStore()
+    const { wrapper, store } = mountSuperset()
     const logSet = vi.spyOn(store, 'logSet').mockResolvedValue(logged('row'))
-    const wrapper = mount(SupersetCard, {
-      props: {
-        members: [member('bench', 'Bench'), member('row', 'Row')],
-        loggedSets: [],
-        preFill: {},
-        extraSetNumbers: [],
-        skippedTemplateSets: new Set<string>(),
-      },
-      global: {
-        plugins: [
-          pinia,
-          createI18n({ legacy: false, locale: 'en', messages: { en } }),
-        ],
-      },
-    })
 
-    const rowFirst = wrapper.findAllComponents(SetRow).find(
-      (row) => row.props('exerciseId') === 'row' && row.props('setNumber') === 1,
-    )!
-    rowFirst.vm.$emit('complete', {
-      exercise_id: 'row', set_number: 1, weight_kg: 60, reps: 8, is_warmup: false,
-    })
+    await wrapper.find('[data-testid="superset-cell-row-1"]').trigger('click')
+    await wrapper.find('[data-testid="record-btn"]').trigger('click')
     await flushPromises()
+    expect(logSet.mock.calls[0][0]).toMatchObject({ exercise_id: 'row', set_number: 1 })
     expect(wrapper.emitted('setLogged')).toBeUndefined()
 
     await wrapper.setProps({ loggedSets: [logged('row')] })
-    const benchSecond = wrapper.findAllComponents(SetRow).find(
-      (row) => row.props('exerciseId') === 'bench' && row.props('setNumber') === 1,
-    )!
-    benchSecond.vm.$emit('complete', {
-      exercise_id: 'bench', set_number: 1, weight_kg: 60, reps: 8, is_warmup: false,
-    })
+    await wrapper.find('[data-testid="record-btn"]').trigger('click')
     await flushPromises()
 
     expect(logSet).toHaveBeenCalledTimes(2)
+    expect(logSet.mock.calls[1][0]).toMatchObject({ exercise_id: 'bench', set_number: 1 })
     expect(wrapper.emitted('setLogged')).toHaveLength(1)
+  })
+
+  it('shows the round counter and collapses the finished member', async () => {
+    const { wrapper } = mountSuperset({ loggedSets: [logged('bench')] })
+    expect(wrapper.text()).toContain('SUPERSET A')
+    expect(wrapper.text()).toContain('round 1 of 2')
+    // A1 is done and collapsed; A2 is the expanded one.
+    expect(wrapper.find('[data-testid="superset-member-bench"]').attributes('data-active')).toBeUndefined()
+    expect(wrapper.find('[data-testid="superset-member-row"]').attributes('data-active')).toBe('true')
+  })
+
+  it('emits addSet per member', async () => {
+    const { wrapper } = mountSuperset()
+    await wrapper.find('[data-testid="add-set-row"]').trigger('click')
+    expect(wrapper.emitted('addSet')![0]).toEqual(['row'])
+  })
+
+  it('emits deleteSet for a logged set selected from the grid', async () => {
+    const { wrapper } = mountSuperset({ loggedSets: [logged('bench')] })
+    await wrapper.find('[data-testid="superset-cell-bench-1"]').trigger('click')
+    await wrapper.find('[data-testid="set-secondary"]').trigger('click')
+    expect(wrapper.emitted('deleteSet')![0]).toEqual(['set-bench'])
   })
 })

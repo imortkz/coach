@@ -89,3 +89,44 @@ export function buildSetRows({
 
   return rows
 }
+
+export type SetProgress = 'up' | 'same' | 'down' | null
+
+// Compare a logged set with the same set last session via estimated 1RM
+// (Epley), so heavier-but-fewer-reps is judged correctly. Assist machines
+// invert the weight scale: less assist weight = more progress.
+// null = not logged / warmup / no comparable history.
+export function setProgress(row: SetRowData, isAssisted: boolean): SetProgress {
+  if (row.isWarmup) return null
+  const cur = row.loggedSet
+  const pf = row.preFillSet
+  if (!cur || !pf) return null
+  if (cur.weight_kg == null || cur.reps == null || pf.weight_kg == null || pf.reps == null) return null
+  if (cur.weight_kg === pf.weight_kg && cur.reps === pf.reps) return 'same'
+  const e1rm = (w: number, r: number) => (isAssisted ? -w : w) * (1 + r / 30)
+  const now = e1rm(cur.weight_kg, cur.reps)
+  const prev = e1rm(pf.weight_kg, pf.reps)
+  if (now > prev) return 'up'
+  if (now < prev) return 'down'
+  return 'same'
+}
+
+// The row to show by default: the first one that has not been logged yet.
+export function firstOpenRow(rows: SetRowData[]): SetRowData | null {
+  return rows.find((row) => !row.loggedSet) ?? null
+}
+
+// A block is complete when every row that was not skipped has been logged.
+export function allRowsLogged(rows: SetRowData[]): boolean {
+  return rows.every((row) => row.loggedSet !== null)
+}
+
+// Label shown in set tables: "W" for warmups, otherwise the working-set ordinal.
+export function setLabels(rows: SetRowData[], warmupLabel: string): Map<number, string> {
+  const labels = new Map<number, string>()
+  let ordinal = 0
+  for (const row of [...rows].sort((a, b) => a.setNumber - b.setNumber)) {
+    labels.set(row.setNumber, row.isWarmup ? warmupLabel : String(++ordinal))
+  }
+  return labels
+}

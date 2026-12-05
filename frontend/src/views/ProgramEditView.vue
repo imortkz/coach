@@ -155,6 +155,48 @@ function moveBlock(index: number, direction: -1 | 1) {
   exercises.value = blockExercises(blocks)
 }
 
+// Merge two neighbouring blocks into one superset. Members must have equal set
+// counts, so shorter ones are padded by repeating their last set; the user is told.
+const linkNotice = ref<string | null>(null)
+
+function linkBlocks(blockIndex: number) {
+  const blocks = exerciseBlocks.value
+  const first = blocks[blockIndex]
+  const second = blocks[blockIndex + 1]
+  if (!first || !second) return
+  const group = first.group ?? second.group ?? crypto.randomUUID()
+  const members = [...first.items, ...second.items].map(({ ex }) => ex)
+  const target = Math.max(...members.map((member) => member.sets.length))
+  let aligned = false
+  for (const member of members) {
+    member.superset_group = group
+    while (member.sets.length < target) {
+      const last = member.sets[member.sets.length - 1]
+      member.sets.push(last ? { ...last } : { target_reps: 10, target_weight_kg: null, is_warmup: false })
+      aligned = true
+    }
+  }
+  exercises.value = blockExercises(blocks)
+  linkNotice.value = aligned ? t('programs.link_aligned', { n: target }) : null
+}
+
+function unlinkBlock(blockIndex: number) {
+  const block = exerciseBlocks.value[blockIndex]
+  if (!block) return
+  for (const { ex } of block.items) ex.superset_group = null
+  linkNotice.value = null
+}
+
+// A1/A2, B1/B2 for superset members; plain 1, 2, 3 for single exercises.
+function blockLabel(blockIndex: number, itemIndex: number): string {
+  const block = exerciseBlocks.value[blockIndex]
+  if (block.group === null) {
+    return String(exerciseBlocks.value.slice(0, blockIndex + 1).filter((candidate) => candidate.group === null).length)
+  }
+  const letterIndex = exerciseBlocks.value.slice(0, blockIndex).filter((candidate) => candidate.group !== null).length
+  return `${String.fromCharCode(65 + (letterIndex % 26))}${itemIndex + 1}`
+}
+
 function addSet(exerciseIndex: number) {
   const group = exercises.value[exerciseIndex].superset_group
   const members = group === null
@@ -316,13 +358,26 @@ onMounted(async () => {
           {{ t('programs.no_exercises_added') }}
         </div>
 
-        <div v-else class="space-y-4">
-          <div
-            v-for="(block, blockIdx) in exerciseBlocks"
-            :key="block.key"
-            :data-testid="block.group ? 'superset-block' : 'exercise-block'"
-            :class="block.group ? 'border-2 border-acc rounded-xl p-2 space-y-2' : ''"
+        <div v-else>
+          <p
+            v-if="linkNotice"
+            data-testid="link-notice"
+            class="mb-3 p-3 bg-warn/10 text-warn rounded-lg text-sm"
           >
+            {{ linkNotice }}
+          </p>
+          <template v-for="(block, blockIdx) in exerciseBlocks" :key="block.key">
+          <div
+            :data-testid="block.group ? 'superset-block' : 'exercise-block'"
+            :class="block.group ? 'flex' : ''"
+          >
+            <!-- Bracket joining the members of a superset -->
+            <div
+              v-if="block.group"
+              data-testid="superset-bracket"
+              class="w-3 mr-2 my-4 shrink-0 border-l-[3px] border-y-[3px] border-tx rounded-l-md"
+            />
+            <div :class="block.group ? 'flex-1 min-w-0 space-y-2' : 'space-y-2'">
             <div v-if="block.group" class="flex items-center justify-between px-2 py-1">
               <span class="text-xs font-semibold uppercase tracking-wide text-acct">
                 {{ t('programs.superset_label') }}
@@ -359,14 +414,26 @@ onMounted(async () => {
                 </button>
               </div>
             </div>
-            <div
-              v-for="{ ex, exIdx } in block.items"
-              :key="exIdx"
-              class="border border-line rounded-lg overflow-hidden"
-            >
+            <template v-for="({ ex, exIdx }, itemIdx) in block.items" :key="exIdx">
+            <div v-if="block.group && itemIdx === 1" class="flex justify-center">
+              <button
+                type="button"
+                data-testid="unlink-block"
+                class="min-h-[44px] text-[11px] px-3 rounded-full text-bg bg-tx font-semibold"
+                @click="unlinkBlock(blockIdx)"
+              >
+                {{ t('programs.in_pair') }}
+              </button>
+            </div>
+            <div class="border border-line rounded-lg overflow-hidden">
             <!-- Exercise header -->
             <div class="flex items-center justify-between px-4 py-3 bg-s2">
               <div>
+                <span
+                  data-testid="block-label"
+                  class="inline-block w-7 text-xs font-bold"
+                  :class="block.group ? 'text-tx' : 'text-mu'"
+                >{{ blockLabel(blockIdx, itemIdx) }}</span>
                 <span class="font-medium text-tx text-sm">{{ displayName(ex.exercise) }}</span>
                 <span v-if="ex.exercise.equipment" class="ml-2 text-xs px-2 py-0.5 bg-s3 text-mu rounded-full">
                   {{ ex.exercise.equipment }}
@@ -413,9 +480,9 @@ onMounted(async () => {
                 <div
                   v-for="(set, setIdx) in ex.sets"
                   :key="setIdx"
-                  class="flex items-center gap-3 text-sm"
+                  class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
                 >
-                  <span class="text-mu w-12 shrink-0">{{ t('programs.set_n', { n: setIdx + 1 }) }}</span>
+                  <span class="text-mu w-16 shrink-0 whitespace-nowrap">{{ t('programs.set_n', { n: setIdx + 1 }) }}</span>
 
                   <div class="flex items-center gap-1">
                     <input
@@ -469,7 +536,20 @@ onMounted(async () => {
               </button>
             </div>
           </div>
+          </template>
+            </div>
           </div>
+          <div v-if="blockIdx < exerciseBlocks.length - 1" class="flex justify-center py-1.5">
+            <button
+              type="button"
+              data-testid="link-blocks"
+              class="min-h-[44px] text-[11px] px-3 rounded-full border border-dashed border-mu/50 text-mu hover:text-tx"
+              @click="linkBlocks(blockIdx)"
+            >
+              {{ t('programs.link_pair') }}
+            </button>
+          </div>
+          </template>
         </div>
 
         <!-- Exercise / superset picker -->

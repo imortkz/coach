@@ -69,6 +69,7 @@ export const useWorkoutsStore = defineStore('workouts', () => {
     weight_kg: number | null
     reps: number | null
     is_warmup: boolean
+    rpe?: number | null
   }): Promise<WorkoutSet> {
     if (!activeWorkout.value) throw new Error('No active workout')
     error.value = null
