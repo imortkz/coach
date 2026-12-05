@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useExercisesStore } from '@/stores/exercises'
 import { useDisplayName } from '@/composables/useDisplayName'
+import { workingVolume } from '@/lib/workoutStats'
 import type { Workout } from '@/types'
 
 const props = defineProps<{
@@ -30,6 +31,12 @@ const exerciseCount = computed(() => {
 
 const totalSets = computed(() => {
   return props.workout.sets.filter((s) => !s.is_warmup).length
+})
+
+const volumeDisplay = computed(() => {
+  const vol = workingVolume(props.workout.sets)
+  if (vol <= 0) return null
+  return vol >= 1000 ? `${(vol / 1000).toFixed(1)} ${t('summary.tons')}` : `${Math.round(vol)} ${t('summary.kg')}`
 })
 
 const durationDisplay = computed(() => {
@@ -148,6 +155,7 @@ function onVersionBadgeClick() {
           <span>{{ t('programs.exercise_count', exerciseCount) }}</span>
           <span>{{ t('workout.set_count', totalSets) }}</span>
           <span v-if="durationDisplay">{{ durationDisplay }}</span>
+          <span v-if="volumeDisplay">{{ volumeDisplay }}</span>
         </div>
       </div>
       <!-- Chevron -->
