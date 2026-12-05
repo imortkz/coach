@@ -93,6 +93,21 @@ def _set_to_read(
     )
 
 
+def _is_better(weight: float, best: float | None, assisted: bool) -> bool:
+    """True when `weight` beats `best`: heavier normally, lighter for assisted exercises."""
+    if assisted:
+        return best is None or weight < best
+    return weight > (best if best is not None else 0.0)  # unassisted: a 0 kg set is never a record
+
+
+async def _assisted_ids(exercise_ids: set[str]) -> set[str]:
+    """Ids (out of `exercise_ids`) of exercises flagged is_assisted."""
+    if not exercise_ids:
+        return set()
+    found = await Exercise.find({"_id": {"$in": list(exercise_ids)}, "is_assisted": True}).to_list()
+    return {e.id for e in found}
+
+
 def _workout_to_read(
     w: Workout, name_ru_map: dict[str, str] | None = None
 ) -> WorkoutRead:
@@ -443,6 +458,18 @@ async def get_progress_report(
         }
     ).to_list()
 
+    prior_workouts = await Workout.find(
+        {
+            "user_id": current_user.id,
+            "completed_at": {"$ne": None, "$lt": start_dt},
+        }
+    ).to_list()
+
+    # Assisted exercises invert the scale: a LOWER logged weight (less assistance) is the better one.
+    assisted_ids = await _assisted_ids(
+        {s.exercise_id for w in (*workouts_in_period, *prior_workouts) for s in w.sets}
+    )
+
     volume_acc: dict[tuple[str, str], float] = defaultdict(float)
     freq_acc: dict[str, int] = defaultdict(int)
     counted_workouts: set[tuple[str, str]] = set()
@@ -466,23 +493,15 @@ async def get_progress_report(
             volume_acc[(wk_label, s.exercise_muscle_group or "Other")] += s.weight_kg * s.reps
 
             name_to_id[s.exercise_name] = s.exercise_id
-            curr_best = pr_in_period.get(s.exercise_name, 0.0)
-            if s.weight_kg > curr_best:
+            if _is_better(s.weight_kg, pr_in_period.get(s.exercise_name), s.exercise_id in assisted_ids):
                 pr_in_period[s.exercise_name] = s.weight_kg
-
-    prior_workouts = await Workout.find(
-        {
-            "user_id": current_user.id,
-            "completed_at": {"$ne": None, "$lt": start_dt},
-        }
-    ).to_list()
 
     prior_best: dict[str, float] = {}
     for w in prior_workouts:
         for s in w.sets:
             if s.is_warmup or s.weight_kg is None or s.reps is None:
                 continue
-            if s.weight_kg > prior_best.get(s.exercise_name, 0.0):
+            if _is_better(s.weight_kg, prior_best.get(s.exercise_name), s.exercise_id in assisted_ids):
                 prior_best[s.exercise_name] = s.weight_kg
 
     pr_name_ru = await _name_ru_map(set(name_to_id.values()))
@@ -493,7 +512,7 @@ async def get_progress_report(
                 exercise_name_ru=pr_name_ru.get(name_to_id.get(name, "")),
                 best_weight_in_period=period_max,
                 previous_best=prior_best.get(name),
-                is_new_pr=(name not in prior_best) or (period_max > prior_best[name]),
+                is_new_pr=(name not in prior_best) or _is_better(period_max, prior_best[name], name_to_id.get(name) in assisted_ids),
             )
             for name, period_max in pr_in_period.items()
         ),
