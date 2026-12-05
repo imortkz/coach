@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   remaining: number
   isRunning: boolean
   totalSeconds: number
-}>()
+  // Vertical placement; the workout screen lifts it above its sticky action bar.
+  offsetClass?: string
+}>(), {
+  offsetClass: 'bottom-16 sm:bottom-0',
+})
 
 const emit = defineEmits<{
   skip: []
@@ -27,7 +31,8 @@ const progressPercent = computed(() => {
   <Transition name="slide-up">
     <div
       v-if="isRunning"
-      class="fixed left-0 right-0 z-40 flex justify-center bottom-16 sm:bottom-0 pointer-events-none"
+      class="fixed left-0 right-0 z-40 flex justify-center pointer-events-none"
+      :class="offsetClass"
     >
       <div class="w-full max-w-2xl mx-2 bg-s3/95 backdrop-blur-sm text-tx rounded-t-xl px-4 py-3 pointer-events-auto">
         <!-- Progress bar -->

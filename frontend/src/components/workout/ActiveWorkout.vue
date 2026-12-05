@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, provide } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useWorkoutsStore } from '@/stores/workouts'
 import { useProgramsStore } from '@/stores/programs'
 import { useRestTimer } from '@/composables/useRestTimer'
+import { useDisplayName } from '@/composables/useDisplayName'
+import { useSwipeNav } from '@/composables/useSwipeNav'
+import { buildSetRows, allRowsLogged } from '@/composables/useSetRows'
+import { lastTimeSummary } from '@/composables/useSetDraft'
 import { apiFetch } from '@/lib/apiFetch'
 import type { Program, ProgramExercise, WorkoutSet, PreFillSet } from '@/types'
 import ExerciseCard from './ExerciseCard.vue'
@@ -12,8 +16,11 @@ import RestTimer from './RestTimer.vue'
 import UndoToast from './UndoToast.vue'
 import WorkoutSummary from './WorkoutSummary.vue'
 import ProgramPicker from './ProgramPicker.vue'
+import BlockNav from './BlockNav.vue'
+import ExerciseDrawer, { type DrawerBlock } from './ExerciseDrawer.vue'
 
 const { t } = useI18n()
+const { displayName } = useDisplayName()
 const workoutsStore = useWorkoutsStore()
 const programsStore = useProgramsStore()
 
@@ -68,10 +75,10 @@ function showUndoToastFn(message: string, undoFn: () => void, deleteFn: () => vo
 }
 
 onMounted(async () => {
-  // Update "now" every minute so durationText recomputes
+  // Tick every second so the duration clock stays live
   tickInterval = setInterval(() => {
     now.value = Date.now()
-  }, 60000)
+  }, 1000)
 
   // Fetch rest timer setting
   restTimerSeconds.value = await workoutsStore.fetchRestTimerSetting()
@@ -79,6 +86,9 @@ onMounted(async () => {
   if (workoutsStore.activeWorkout?.program_id) {
     try {
       program.value = await programsStore.fetchProgram(workoutsStore.activeWorkout.program_id)
+      // Resume on the first block that still has work to do.
+      const open = blockStates.value.findIndex((state) => !state.complete)
+      currentIndex.value = Math.max(open, 0)
     } catch {
       // program fetch failed, we can still show sets without template info
     }
@@ -86,6 +96,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (advanceTimeoutId !== null) clearTimeout(advanceTimeoutId)
   if (tickInterval !== null) {
     clearInterval(tickInterval)
     tickInterval = null
@@ -107,20 +118,27 @@ const orderedExercises = computed<ProgramExercise[]>(() => {
 interface WorkoutBlock {
   key: string
   group: string | null
+  letter: string | null
   members: ProgramExercise[]
 }
 
 const workoutBlocks = computed<WorkoutBlock[]>(() => {
   const result: WorkoutBlock[] = []
   const grouped = new Map<string, WorkoutBlock>()
+  let supersets = 0
   orderedExercises.value.forEach((exercise, index) => {
     if (!exercise.superset_group) {
-      result.push({ key: `exercise:${index}`, group: null, members: [exercise] })
+      result.push({ key: `exercise:${index}`, group: null, letter: null, members: [exercise] })
       return
     }
     let block = grouped.get(exercise.superset_group)
     if (!block) {
-      block = { key: `superset:${exercise.superset_group}`, group: exercise.superset_group, members: [] }
+      block = {
+        key: `superset:${exercise.superset_group}`,
+        group: exercise.superset_group,
+        letter: String.fromCharCode(65 + supersets++ % 26),
+        members: [],
+      }
       grouped.set(exercise.superset_group, block)
       result.push(block)
     }
@@ -159,6 +177,98 @@ const extraSets = ref<Array<{
   exerciseId: string
   setNumber: number
 }>>([])
+
+const blockStates = computed(() => workoutBlocks.value.map((block) => {
+  const rowsByMember = block.members.map((member) => buildSetRows({
+    exerciseId: member.exercise_id,
+    templateSets: member.sets,
+    loggedSets: getLoggedSets(member.exercise_id),
+    preFillSets: getPreFillSets(member.exercise_id),
+    extraSetNumbers: getExtraSetNumbers(member.exercise_id),
+    skippedTemplateSets: skippedTemplateSets.value,
+  }))
+  const rows = rowsByMember.flat()
+  const working = rows.filter((row) => !row.isWarmup)
+  return {
+    rowsByMember,
+    complete: allRowsLogged(rows),
+    doneSets: working.filter((row) => row.loggedSet).length,
+    totalSets: working.length,
+  }
+}))
+
+// Block in focus (a block is one exercise or one whole superset).
+const currentIndex = ref(0)
+const focusIndex = computed(() => Math.min(currentIndex.value, Math.max(workoutBlocks.value.length - 1, 0)))
+const currentBlock = computed(() => workoutBlocks.value[focusIndex.value] ?? null)
+const showDrawer = ref(false)
+
+function blockLabel(block: WorkoutBlock | undefined): string | null {
+  if (!block) return null
+  return block.letter ? `${t('programs.superset_label')} ${block.letter}` : displayName(block.members[0].exercise!)
+}
+const prevLabel = computed(() => blockLabel(workoutBlocks.value[focusIndex.value - 1]))
+const nextLabel = computed(() => blockLabel(workoutBlocks.value[focusIndex.value + 1]))
+
+function goPrev() {
+  if (focusIndex.value > 0) currentIndex.value = focusIndex.value - 1
+}
+function goNext() {
+  if (focusIndex.value < workoutBlocks.value.length - 1) currentIndex.value = focusIndex.value + 1
+}
+function goTo(index: number) {
+  currentIndex.value = index
+  showDrawer.value = false
+}
+
+// After the last set of a block is logged, move on to the next unfinished block.
+const ADVANCE_DELAY_MS = 350
+let advanceTimeoutId: ReturnType<typeof setTimeout> | null = null
+
+watch(
+  () => [currentBlock.value?.key ?? null, blockStates.value[focusIndex.value]?.complete ?? false] as const,
+  ([key, complete], [prevKey, prevComplete]) => {
+    if (key === null || key !== prevKey || prevComplete || !complete) return
+    if (advanceTimeoutId !== null) clearTimeout(advanceTimeoutId)
+    advanceTimeoutId = setTimeout(() => {
+      advanceTimeoutId = null
+      if (currentBlock.value?.key !== key) return
+      const total = blockStates.value.length
+      for (let step = 1; step < total; step++) {
+        const candidate = (focusIndex.value + step) % total
+        if (!blockStates.value[candidate].complete) {
+          currentIndex.value = candidate
+          return
+        }
+      }
+    }, ADVANCE_DELAY_MS)
+  },
+)
+
+const drawerBlocks = computed<DrawerBlock[]>(() => workoutBlocks.value.map((block, index) => {
+  const state = blockStates.value[index]
+  return {
+    key: block.key,
+    letter: block.letter,
+    members: block.members,
+    status: index === focusIndex.value ? 'current' : state.complete ? 'done' : 'todo',
+    doneSets: state.doneSets,
+    totalSets: state.totalSets,
+    summaries: block.members.map((member, i) => {
+      const done = state.rowsByMember[i]
+        .filter((row) => row.loggedSet && !row.isWarmup)
+        .map((row) => `${row.loggedSet!.weight_kg ?? '—'}×${row.loggedSet!.reps ?? '—'}`)
+      if (done.length > 0) return done.join(' · ')
+      const last = lastTimeSummary(getPreFillSets(member.exercise_id))
+      return last ? t('workout.drawer_not_started', { sets: last }) : ''
+    }),
+  }
+}))
+const drawerDoneSets = computed(() => blockStates.value.reduce((sum, state) => sum + state.doneSets, 0))
+const drawerTotalSets = computed(() => blockStates.value.reduce((sum, state) => sum + state.totalSets, 0))
+
+const rootEl = ref<HTMLElement | null>(null)
+useSwipeNav(rootEl, goNext, goPrev)
 
 function handleAddSet(exerciseId: string) {
   const loggedNums = getLoggedSets(exerciseId).map((s) => s.set_number)
@@ -235,20 +345,20 @@ function handleRemoveExercise(exerciseId: string) {
   workoutsStore.deleteExerciseSets(exerciseId)
 }
 
-function handleRemoveSuperset(members: ProgramExercise[]) {
-  for (const member of members) handleRemoveExercise(member.exercise_id)
+function handleRemoveBlock(index: number) {
+  const block = workoutBlocks.value[index]
+  if (!block) return
+  // Keep focus on the same block when an earlier one disappears.
+  if (index < currentIndex.value) currentIndex.value -= 1
+  for (const member of block.members) handleRemoveExercise(member.exercise_id)
 }
 
 // Discard workout state
 const discarding = ref(false)
-let savedWorkout: typeof workoutsStore.activeWorkout = null
-let savedPreFill: typeof workoutsStore.preFill = {}
 
 function handleDiscard() {
   if (!workoutsStore.activeWorkout) return
   const workoutId = workoutsStore.activeWorkout.id
-  savedWorkout = JSON.parse(JSON.stringify(workoutsStore.activeWorkout))
-  savedPreFill = JSON.parse(JSON.stringify(workoutsStore.preFill))
   discarding.value = true
 
   showUndoToastFn(
@@ -309,22 +419,25 @@ const totalLoggedSets = computed(() => {
   return workoutsStore.activeWorkout?.sets.length ?? 0
 })
 
-// Duration since workout started
+// Duration since workout started, as m:ss / h:mm:ss
 const durationText = computed(() => {
   if (!workoutsStore.activeWorkout?.started_at) return ''
   const raw = workoutsStore.activeWorkout.started_at
   const start = new Date(raw.endsWith('Z') ? raw : raw + 'Z').getTime()
-  const nowMs = now.value
-  const mins = Math.floor((nowMs - start) / 60000)
-  if (mins < 60) return `${mins}m`
-  const hrs = Math.floor(mins / 60)
-  const rem = mins % 60
-  return `${hrs}h ${rem}m`
+  const secs = Math.max(0, Math.floor((now.value - start) / 1000))
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const h = Math.floor(secs / 3600)
+  const m = Math.floor((secs % 3600) / 60)
+  return h > 0 ? `${h}:${pad(m)}:${pad(secs % 60)}` : `${pad(m)}:${pad(secs % 60)}`
 })
 </script>
 
 <template>
-  <div class="max-w-2xl mx-auto">
+  <div
+    ref="rootEl"
+    class="max-w-md mx-auto flex flex-col min-h-[calc(100dvh-9rem)]"
+    :class="restTimer.isRunning.value && 'pb-24'"
+  >
     <!-- Workout Summary modal -->
     <WorkoutSummary
       v-if="showSummary && workoutsStore.activeWorkout"
@@ -335,80 +448,132 @@ const durationText = computed(() => {
     />
 
     <template v-if="!discarding">
-      <!-- Sticky header -->
-      <div class="sticky top-0 z-10 bg-s1/95 backdrop-blur-sm border-b border-line -mx-4 px-4 py-3 mb-4">
+      <!-- Sticky header: discard, title + clock, finish; progress strip below -->
+      <div class="sticky top-0 z-20 bg-bg -mx-4 px-4 pt-1 pb-3">
         <div class="flex items-center justify-between">
-          <div>
-            <h1 class="text-lg font-bold text-tx">
+          <button
+            type="button"
+            data-testid="discard-btn"
+            class="w-11 h-11 -ml-3 flex items-center justify-center text-mu hover:text-danger"
+            :title="t('workout.discard_title')"
+            :aria-label="t('workout.discard_title')"
+            @click="handleDiscard"
+          >
+            ✕
+          </button>
+          <div class="text-center min-w-0">
+            <h1 class="text-sm font-semibold text-tx truncate">
               {{ program?.name ?? t('workout.default_program_name') }}
             </h1>
-            <p class="text-xs text-mu">
-              {{ t('workout.sets_logged', totalLoggedSets) }}
-              <span v-if="durationText" class="ml-1">&middot; {{ durationText }}</span>
+            <p class="text-[11px] text-mu tabular-nums">
+              <span v-if="durationText">{{ durationText }} &middot; </span>{{ t('workout.sets_logged', totalLoggedSets) }}
             </p>
           </div>
-          <div class="flex items-center gap-2">
-            <button
-              class="px-3 py-2 text-sm text-danger hover:bg-danger/10 rounded-lg transition-colors font-medium"
-              @click="handleDiscard"
-            >
-              {{ t('workout.discard') }}
-            </button>
-            <button
-              class="px-4 py-2 bg-ok text-bg text-sm font-medium rounded-lg hover:opacity-90 transition-colors disabled:opacity-50"
-              :disabled="finishing"
-              @click="handleFinish"
-            >
-              {{ finishing ? t('workout.finishing') : t('workout.finish') }}
-            </button>
-          </div>
+          <button
+            type="button"
+            data-testid="finish-btn"
+            class="h-11 px-3 -mr-3 text-sm font-semibold text-acct disabled:opacity-50"
+            :disabled="finishing"
+            @click="handleFinish"
+          >
+            {{ finishing ? t('workout.finishing') : t('workout.finish_short') }}
+          </button>
+        </div>
+
+        <div
+          v-if="workoutBlocks.length > 0"
+          data-testid="block-progress"
+          role="progressbar"
+          :aria-label="t('workout.block_progress')"
+          :aria-valuenow="focusIndex + 1"
+          :aria-valuemin="1"
+          :aria-valuemax="workoutBlocks.length"
+          class="mt-1 flex gap-1"
+        >
+          <div
+            v-for="(block, index) in workoutBlocks"
+            :key="block.key"
+            :data-state="index === focusIndex ? 'current' : blockStates[index].complete ? 'done' : 'todo'"
+            class="h-1 rounded"
+            :style="{ flex: block.members.length }"
+            :class="index === focusIndex ? 'bg-acc' : blockStates[index].complete ? 'bg-ok' : 'bg-s3'"
+          />
         </div>
       </div>
 
-      <!-- Exercise cards -->
-      <div v-if="orderedExercises.length > 0" class="space-y-4 pb-32">
-        <template v-for="block in workoutBlocks" :key="block.key">
-          <SupersetCard
-            v-if="block.group"
-            :members="block.members"
-            :logged-sets="workoutsStore.activeWorkout?.sets ?? []"
-            :pre-fill="workoutsStore.preFill"
-            :extra-set-numbers="extraSets"
-            :skipped-template-sets="skippedTemplateSets"
-            @add-set="handleAddSet"
-            @set-logged="handleSetLogged"
-            @delete-set="handleDeleteSet"
-            @remove-extra="handleRemoveExtra"
-            @remove-exercise="handleRemoveSuperset(block.members)"
-            @remove-template="handleRemoveTemplate"
-          />
-          <ExerciseCard
-            v-else
-            :exercise="block.members[0].exercise!"
-            :logged-sets="getLoggedSets(block.members[0].exercise_id)"
-            :template-sets="block.members[0].sets"
-            :pre-fill-sets="getPreFillSets(block.members[0].exercise_id)"
-            :extra-set-numbers="getExtraSetNumbers(block.members[0].exercise_id)"
-            :skipped-template-sets="skippedTemplateSets"
-            @add-set="handleAddSet"
-            @set-logged="handleSetLogged"
-            @delete-set="handleDeleteSet"
-            @remove-extra="handleRemoveExtra"
-            @remove-exercise="handleRemoveExercise"
-            @remove-template="handleRemoveTemplate"
-          />
-        </template>
+      <!-- Block in focus -->
+      <div v-if="currentBlock" class="mt-4 flex-1 flex flex-col">
+        <SupersetCard
+          v-if="currentBlock.group"
+          :key="currentBlock.key"
+          :members="currentBlock.members"
+          :letter="currentBlock.letter ?? 'A'"
+          :logged-sets="workoutsStore.activeWorkout?.sets ?? []"
+          :pre-fill="workoutsStore.preFill"
+          :extra-set-numbers="extraSets"
+          :skipped-template-sets="skippedTemplateSets"
+          @add-set="handleAddSet"
+          @set-logged="handleSetLogged"
+          @delete-set="handleDeleteSet"
+          @remove-extra="handleRemoveExtra"
+          @remove-template="handleRemoveTemplate"
+        >
+          <template #nav>
+            <BlockNav :prev-label="prevLabel" :next-label="nextLabel" @prev="goPrev" @next="goNext" @all="showDrawer = true" />
+          </template>
+        </SupersetCard>
+        <ExerciseCard
+          v-else
+          :key="currentBlock.key"
+          :exercise="currentBlock.members[0].exercise!"
+          :position="{ n: focusIndex + 1, total: workoutBlocks.length }"
+          :logged-sets="getLoggedSets(currentBlock.members[0].exercise_id)"
+          :template-sets="currentBlock.members[0].sets"
+          :pre-fill-sets="getPreFillSets(currentBlock.members[0].exercise_id)"
+          :extra-set-numbers="getExtraSetNumbers(currentBlock.members[0].exercise_id)"
+          :skipped-template-sets="skippedTemplateSets"
+          @add-set="handleAddSet"
+          @set-logged="handleSetLogged"
+          @delete-set="handleDeleteSet"
+          @remove-extra="handleRemoveExtra"
+          @remove-template="handleRemoveTemplate"
+        >
+          <template #nav>
+            <BlockNav :prev-label="prevLabel" :next-label="nextLabel" @prev="goPrev" @next="goNext" @all="showDrawer = true" />
+          </template>
+        </ExerciseCard>
       </div>
 
       <div v-else class="text-center py-12 text-mu">
         <p>{{ t('workout.loading_exercises') }}</p>
+        <button
+          v-if="program"
+          type="button"
+          class="mt-3 h-11 px-4 text-sm font-medium text-acct"
+          @click="showDrawer = true"
+        >
+          {{ t('workout.all_exercises') }}
+        </button>
       </div>
 
-      <!-- Rest Timer -->
+      <ExerciseDrawer
+        :open="showDrawer"
+        :title="program?.name ?? t('workout.default_program_name')"
+        :blocks="drawerBlocks"
+        :done-sets="drawerDoneSets"
+        :total-sets="drawerTotalSets"
+        @close="showDrawer = false"
+        @select="goTo"
+        @remove="handleRemoveBlock"
+        @add-set="handleAddSet"
+      />
+
+      <!-- Rest Timer: lifted above the sticky action bar -->
       <RestTimer
         :remaining="restTimer.remaining.value"
         :is-running="restTimer.isRunning.value"
         :total-seconds="restTimerSeconds"
+        offset-class="bottom-48 md:bottom-32"
         @skip="restTimer.skip()"
       />
     </template>
@@ -416,10 +581,11 @@ const durationText = computed(() => {
     <!-- Show programs list (non-interactive) during discard countdown -->
     <ProgramPicker v-else class="pointer-events-none opacity-75" />
 
-    <!-- Undo Toast -->
+    <!-- Undo Toast: top of screen so it never covers the action bar -->
     <UndoToast
       :message="undoToast?.message ?? ''"
       :visible="undoToast !== null"
+      offset-class="top-24"
       @undo="undoToast?.undo()"
     />
   </div>
