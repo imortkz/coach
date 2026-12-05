@@ -1,6 +1,7 @@
 """AI coach API routes. Every failure mode of the model degrades to 204 No Content."""
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -10,7 +11,7 @@ from app import config
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.coach import context, llm, prompts
-from app.coach.models import CoachMessage, CoachOption, CoachReview, PrefillAction, ReviewBullet
+from app.coach.models import CoachCall, CoachMessage, CoachOption, CoachReview, PrefillAction, ReviewBullet, Usage
 from app.coach.schemas import (
     CoachMessageRead,
     CoachStatus,
@@ -18,6 +19,7 @@ from app.coach.schemas import (
     ReplyRequest,
     ReplyResponse,
     ReviewRead,
+    CallStats,
     TipRequest,
     UsageResponse,
     UsageTotals,
@@ -25,11 +27,46 @@ from app.coach.schemas import (
 from app.programs.models import Program
 from app.workouts.models import Workout
 
+logger = logging.getLogger("gymcoach.coach")
+
 router = APIRouter(prefix="/coach", tags=["coach"])
 
 MAX_TEXT_CHARS = 300
 MAX_BULLET_CHARS = 200
 COACH_SPEECH_KINDS = ["tip", "question", "reply"]
+
+
+OUTCOME_HEADER = "X-Coach-Outcome"
+
+
+def _no_content(outcome: str) -> Response:
+    """204 + a hint for the UI why the coach said nothing: silent|error|limit|disabled."""
+    return Response(status_code=204, headers={OUTCOME_HEADER: outcome})
+
+
+async def _log_call(
+    user: User,
+    endpoint: str,
+    outcome: str,
+    *,
+    workout_id: str | None = None,
+    program_id: str | None = None,
+    result: llm.LLMResult | None = None,
+) -> None:
+    """Record one coach request. Never raises: accounting must not break the app."""
+    try:
+        await CoachCall(
+            user_id=user.id,
+            workout_id=workout_id,
+            program_id=program_id,
+            endpoint=endpoint,
+            outcome=outcome,
+            usage=result.usage if result else Usage(),
+            duration_ms=result.duration_ms if result else 0,
+            error_type=result.error_type if result else None,
+        ).insert()
+    except Exception:  # noqa: BLE001
+        logger.warning("coach: failed to record call")
 
 
 def _msg_read(m: CoachMessage) -> CoachMessageRead:
@@ -131,10 +168,11 @@ async def coach_tip(
 ):
     """Called by the frontend when a rest period starts. 204 = coach stays silent."""
     if not llm.is_enabled():
-        return Response(status_code=204)
+        await _log_call(current_user, "tip", "disabled", workout_id=workout_id)
+        return _no_content("disabled")
     workout = await _owned_workout(workout_id, current_user)
     if workout.completed_at is not None:
-        return Response(status_code=204)
+        return _no_content("disabled")
     if not any(s.id == data.last_set_id for s in workout.sets):
         raise HTTPException(status_code=404, detail="Set not found")
 
@@ -143,23 +181,27 @@ async def coach_tip(
         {"user_id": current_user.id, "workout_id": workout_id, "role": "coach", "last_set_id": data.last_set_id}
     )
     if existing:
+        await _log_call(current_user, "tip", "cached", workout_id=workout_id)
         return _msg_read(existing)
 
     used = await CoachMessage.find(
         {"user_id": current_user.id, "workout_id": workout_id, "role": "coach", "kind": {"$in": COACH_SPEECH_KINDS}}
     ).count()
     if used >= config.COACH_MAX_TIPS_PER_WORKOUT:
-        return Response(status_code=204)
+        await _log_call(current_user, "tip", "limit", workout_id=workout_id)
+        return _no_content("limit")
 
     ctx = await context.build_tip_context(
         workout, current_user.id, data.last_set_id, data.exercise_id, data.superset_group
     )
     result = await llm.generate(prompts.SYSTEM_PROMPT, _dump(ctx), prompts.TIP_TOOL)
-    if result is None:
-        return Response(status_code=204)
+    if result.data is None:
+        await _log_call(current_user, "tip", "error", workout_id=workout_id, result=result)
+        return _no_content("error")
     parsed = _parse_say(result.data, _reference_weights(workout))
     if parsed is None:
-        return Response(status_code=204)
+        await _log_call(current_user, "tip", "silent", workout_id=workout_id, result=result)
+        return _no_content("silent")
     kind, text, options = parsed
     message = CoachMessage(
         user_id=current_user.id,
@@ -172,6 +214,7 @@ async def coach_tip(
         usage=result.usage,
     )
     await message.insert()
+    await _log_call(current_user, "tip", "said", workout_id=workout_id, result=result)
     return _msg_read(message)
 
 
@@ -226,7 +269,10 @@ async def reply_to_message(
 
 async def _coach_answer_text(question: CoachMessage, owner_reply: CoachMessage, user: User) -> CoachMessage | None:
     """Optional one-line coach answer to a free-text reply; None = silence."""
-    if not llm.is_enabled() or not question.workout_id:
+    if not question.workout_id:
+        return None
+    if not llm.is_enabled():
+        await _log_call(user, "reply", "disabled", workout_id=question.workout_id)
         return None
     workout = await Workout.get(question.workout_id)
     if not workout or workout.user_id != user.id or workout.completed_at is not None:
@@ -235,15 +281,18 @@ async def _coach_answer_text(question: CoachMessage, owner_reply: CoachMessage, 
         {"user_id": user.id, "workout_id": workout.id, "role": "coach", "kind": {"$in": COACH_SPEECH_KINDS}}
     ).count()
     if used >= config.COACH_MAX_TIPS_PER_WORKOUT:
+        await _log_call(user, "reply", "limit", workout_id=workout.id)
         return None
     ctx = await context._base(workout, user.id)
     ctx["replying_to"] = {"kind": question.kind, "text": question.text}
     ctx["owner_reply"] = owner_reply.text
     result = await llm.generate(prompts.SYSTEM_PROMPT + prompts.REPLY_ADDENDUM, _dump(ctx), prompts.TIP_TOOL)
-    if result is None:
+    if result.data is None:
+        await _log_call(user, "reply", "error", workout_id=workout.id, result=result)
         return None
     parsed = _parse_say(result.data, _reference_weights(workout), kind_override="reply")
     if parsed is None:
+        await _log_call(user, "reply", "silent", workout_id=workout.id, result=result)
         return None
     _, text, options = parsed
     answer = CoachMessage(
@@ -256,6 +305,7 @@ async def _coach_answer_text(question: CoachMessage, owner_reply: CoachMessage, 
         usage=result.usage,
     )
     await answer.insert()
+    await _log_call(user, "reply", "said", workout_id=workout.id, result=result)
     return answer
 
 
@@ -268,33 +318,38 @@ async def create_review(workout_id: str, current_user: User = Depends(get_curren
     workout = await _owned_workout(workout_id, current_user)
     existing = await CoachReview.find_one({"user_id": current_user.id, "workout_id": workout_id})
     if existing:
+        await _log_call(current_user, "review", "cached", workout_id=workout_id)
         return _review_read(existing)
     if not llm.is_enabled():
-        return Response(status_code=204)
+        await _log_call(current_user, "review", "disabled", workout_id=workout_id)
+        return _no_content("disabled")
     if workout.completed_at is None:
         raise HTTPException(status_code=409, detail="Workout is not finished")
     if not workout.sets:
-        return Response(status_code=204)
+        return _no_content("disabled")
 
     ctx = await context.build_review_context(workout, current_user.id)
     result = await llm.generate(
         prompts.SYSTEM_PROMPT + prompts.REVIEW_PROMPT_ADDENDUM, _dump(ctx), prompts.REVIEW_TOOL, max_tokens=800
     )
-    if result is None:
-        return Response(status_code=204)
+    if result.data is None:
+        await _log_call(current_user, "review", "error", workout_id=workout_id, result=result)
+        return _no_content("error")
     bullets = []
     for b in result.data.get("bullets") or []:
         if isinstance(b, dict) and b.get("type") in ("good", "warn", "next") and isinstance(b.get("text"), str) and b["text"].strip():
             bullets.append(ReviewBullet(type=b["type"], text=b["text"].strip()[:MAX_BULLET_CHARS]))
     bullets = bullets[:4]
     if len(bullets) < 2:
-        return Response(status_code=204)
+        await _log_call(current_user, "review", "silent", workout_id=workout_id, result=result)
+        return _no_content("silent")
 
     review = CoachReview(user_id=current_user.id, workout_id=workout_id, bullets=bullets, usage=result.usage)
     try:
         await review.insert()
     except DuplicateKeyError:  # concurrent request won the race
         review = await CoachReview.find_one({"user_id": current_user.id, "workout_id": workout_id})
+    await _log_call(current_user, "review", "said", workout_id=workout_id, result=result)
     return _review_read(review)
 
 
@@ -328,7 +383,8 @@ async def pre_workout(program_id: str = Query(...), current_user: User = Depends
     if not program or program.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Program not found")
     if not llm.is_enabled():
-        return Response(status_code=204)
+        await _log_call(current_user, "pre_workout", "disabled", program_id=program.id)
+        return _no_content("disabled")
 
     # Workouts reference the program row id they started from; include every
     # version row of the same lineage so edits do not hide previous sessions.
@@ -339,18 +395,20 @@ async def pre_workout(program_id: str = Query(...), current_user: User = Depends
         sort=[("completed_at", -1)],
     )
     if last is None:
-        return Response(status_code=204)
+        return _no_content("disabled")
 
     cached = await CoachMessage.find_one(
         {"user_id": current_user.id, "kind": "pre_workout", "program_id": program.id, "source_workout_id": last.id}
     )
     if cached:  # an empty text is a cached "nothing to say"
-        return _msg_read(cached) if cached.text else Response(status_code=204)
+        await _log_call(current_user, "pre_workout", "cached", program_id=program.id)
+        return _msg_read(cached) if cached.text else _no_content("silent")
 
     ctx = await context.build_pre_workout_context(program, last, current_user.id)
     result = await llm.generate(prompts.SYSTEM_PROMPT + prompts.PRE_WORKOUT_ADDENDUM, _dump(ctx), prompts.TIP_TOOL)
-    if result is None:
-        return Response(status_code=204)  # not cached: retry next time
+    if result.data is None:  # not cached: retry next time
+        await _log_call(current_user, "pre_workout", "error", program_id=program.id, result=result)
+        return _no_content("error")
     parsed = _parse_say(result.data, {}, kind_override="pre_workout")
     message = CoachMessage(
         user_id=current_user.id,
@@ -362,19 +420,36 @@ async def pre_workout(program_id: str = Query(...), current_user: User = Depends
         usage=result.usage,
     )
     await message.insert()
-    return _msg_read(message) if message.text else Response(status_code=204)
+    await _log_call(current_user, "pre_workout", "said" if message.text else "silent", program_id=program.id, result=result)
+    return _msg_read(message) if message.text else _no_content("silent")
 
 
 # --- Usage ---
 
 
+def _cost_usd(u) -> float:
+    return (
+        u.input_tokens * config.COACH_PRICE_INPUT_PER_MTOK
+        + u.output_tokens * config.COACH_PRICE_OUTPUT_PER_MTOK
+        + u.cache_creation * config.COACH_PRICE_CACHE_WRITE_PER_MTOK
+        + u.cache_read * config.COACH_PRICE_CACHE_READ_PER_MTOK
+    ) / 1_000_000
+
+
 @router.get("/usage", response_model=UsageResponse)
 async def coach_usage(days: int = Query(30, ge=1, le=365), current_user: User = Depends(get_current_user)):
+    """Model usage from CoachCall (every request, incl. silent/failed ones).
+
+    `total` / `by_kind` count calls that reached the model (said + silent + error);
+    `by_outcome` counts every request (cached/limit/disabled have zero tokens).
+    Messages/reviews saved before CoachCall existed are still counted, so history
+    is not lost. Cost is an estimate from the config price constants."""
     since = datetime.now(timezone.utc) - timedelta(days=days)
     total = UsageTotals()
     by_kind: dict[str, UsageTotals] = {}
+    by_outcome: dict[str, CallStats] = {}
 
-    def add(kind: str, u) -> None:
+    def add_usage(kind: str, u) -> None:
         for acc in (total, by_kind.setdefault(kind, UsageTotals())):
             acc.calls += 1
             acc.input_tokens += u.input_tokens
@@ -382,8 +457,35 @@ async def coach_usage(days: int = Query(30, ge=1, le=365), current_user: User = 
             acc.cache_read += u.cache_read
             acc.cache_creation += u.cache_creation
 
-    for m in await CoachMessage.find({"user_id": current_user.id, "role": "coach", "created_at": {"$gte": since}}).to_list():
-        add(m.kind, m.usage)
-    for r in await CoachReview.find({"user_id": current_user.id, "created_at": {"$gte": since}}).to_list():
-        add("review", r.usage)
-    return UsageResponse(days=days, total=total, by_kind=by_kind)
+    def add_outcome(outcome: str, u) -> None:
+        acc = by_outcome.setdefault(outcome, CallStats())
+        acc.calls += 1
+        acc.input_tokens += u.input_tokens
+        acc.output_tokens += u.output_tokens
+        acc.cache_read += u.cache_read
+        acc.cache_creation += u.cache_creation
+        acc.cost_usd += _cost_usd(u)
+
+    calls = await CoachCall.find({"user_id": current_user.id, "created_at": {"$gte": since}}).to_list()
+    for c in calls:
+        add_outcome(c.outcome, c.usage)
+        if c.outcome in ("said", "silent", "error"):
+            add_usage(c.endpoint, c.usage)
+
+    # Legacy rows from before CoachCall: only those older than the first CoachCall.
+    first = await CoachCall.find({"user_id": current_user.id}).sort([("created_at", 1)]).first_or_none()
+    legacy_cutoff = first.created_at if first else None
+    legacy_q: dict = {"$gte": since}
+    if legacy_cutoff:
+        legacy_q["$lt"] = legacy_cutoff
+    for m in await CoachMessage.find({"user_id": current_user.id, "role": "coach", "created_at": legacy_q}).to_list():
+        add_usage("tip" if m.kind == "question" else m.kind, m.usage)
+        add_outcome("said", m.usage)
+    for r in await CoachReview.find({"user_id": current_user.id, "created_at": legacy_q}).to_list():
+        add_usage("review", r.usage)
+        add_outcome("said", r.usage)
+
+    for acc in by_outcome.values():
+        acc.cost_usd = round(acc.cost_usd, 6)
+    cost = round(sum(a.cost_usd for a in by_outcome.values()), 6)
+    return UsageResponse(days=days, total=total, by_kind=by_kind, by_outcome=by_outcome, cost_usd=cost)

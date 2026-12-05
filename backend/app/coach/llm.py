@@ -1,8 +1,9 @@
-"""Thin wrapper around the Anthropic API. Any failure returns None — the coach
-must never break a workout."""
+"""Thin wrapper around the Anthropic API. Failures never raise — the coach must
+never break a workout; they come back as an LLMResult with `error_type` set."""
 
 import json
 import logging
+import time
 from dataclasses import dataclass
 
 from app import config
@@ -33,8 +34,14 @@ def _get_client():
 
 @dataclass
 class LLMResult:
-    data: dict
+    """Outcome of one model call. `data` is None when there is no usable answer
+    (see `error_type`); `usage` is filled whenever the API answered, even if the
+    answer was unusable. `error_type` is only an exception class name — never text."""
+
+    data: dict | None
     usage: Usage
+    error_type: str | None = None
+    duration_ms: int = 0
 
 
 def _output_schema(tool: dict) -> dict:
@@ -47,11 +54,17 @@ def _output_schema(tool: dict) -> dict:
     return transform_schema(tool["input_schema"])
 
 
-async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 1500) -> LLMResult | None:
-    """Ask the model for a JSON object shaped like `tool`'s input schema; return it
-    + usage, or None on any error."""
+async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 1500) -> LLMResult:
+    """Ask the model for a JSON object shaped like `tool`'s input schema. Always
+    returns an LLMResult: `data` None + `error_type` set on any failure."""
     if not is_enabled():
-        return None
+        return LLMResult(data=None, usage=Usage(), error_type="Disabled")
+    started = time.monotonic()
+    usage = Usage()
+
+    def elapsed() -> int:
+        return int((time.monotonic() - started) * 1000)
+
     try:
         response = await _get_client().messages.create(
             model=config.COACH_MODEL,
@@ -60,14 +73,6 @@ async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 15
             messages=[{"role": "user", "content": user_text}],
             output_config={"format": {"type": "json_schema", "schema": _output_schema(tool)}},
         )
-        text = next((b.text for b in response.content if getattr(b, "type", None) == "text"), None)
-        try:
-            data = json.loads(text) if text else None
-        except ValueError:
-            data = None
-        if not isinstance(data, dict):
-            logger.warning("coach: model returned no JSON object (stop_reason=%s)", getattr(response, "stop_reason", None))
-            return None
         u = response.usage
         usage = Usage(
             input_tokens=getattr(u, "input_tokens", 0) or 0,
@@ -75,8 +80,16 @@ async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 15
             cache_read=getattr(u, "cache_read_input_tokens", 0) or 0,
             cache_creation=getattr(u, "cache_creation_input_tokens", 0) or 0,
         )
-        return LLMResult(data=data, usage=usage)
+        text = next((b.text for b in response.content if getattr(b, "type", None) == "text"), None)
+        try:
+            data = json.loads(text) if text else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            logger.warning("coach: model returned no JSON object (stop_reason=%s)", getattr(response, "stop_reason", None))
+            return LLMResult(data=None, usage=usage, error_type="InvalidResponse", duration_ms=elapsed())
+        return LLMResult(data=data, usage=usage, duration_ms=elapsed())
     except Exception as exc:  # noqa: BLE001 — timeouts, API errors, bad payloads
         # Log only the exception type: never the key or request body.
         logger.warning("coach: model call failed (%s)", type(exc).__name__)
-        return None
+        return LLMResult(data=None, usage=usage, error_type=type(exc).__name__, duration_ms=elapsed())
