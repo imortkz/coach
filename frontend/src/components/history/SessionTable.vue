@@ -29,22 +29,22 @@ function rpeLabel(set: ExerciseSession['sets'][number]): string | null {
 </script>
 
 <template>
-  <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
+  <div class="bg-s1 rounded-lg border border-line overflow-hidden">
     <table class="w-full text-sm">
       <thead>
-        <tr class="border-b border-gray-200 bg-gray-50/80">
-          <th class="text-left px-4 py-2.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">Date</th>
-          <th class="text-left px-4 py-2.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">Sets</th>
+        <tr class="border-b border-line bg-s2/60">
+          <th class="text-left px-4 py-2.5 text-xs font-semibold text-mu uppercase tracking-wide">Date</th>
+          <th class="text-left px-4 py-2.5 text-xs font-semibold text-mu uppercase tracking-wide">Sets</th>
         </tr>
       </thead>
       <tbody>
         <tr
           v-for="(session, idx) in sessions"
           :key="idx"
-          class="border-b border-gray-100 last:border-0"
-          :class="idx % 2 === 1 ? 'bg-gray-50/40' : ''"
+          class="border-b border-line last:border-0"
+          :class="idx % 2 === 1 ? 'bg-s2/60' : ''"
         >
-          <td class="px-4 py-2.5 text-gray-700 whitespace-nowrap align-top font-medium">
+          <td class="px-4 py-2.5 text-tx whitespace-nowrap align-top font-medium">
             {{ formatDate(session.date) }}
           </td>
           <td class="px-4 py-2.5">
@@ -53,7 +53,7 @@ function rpeLabel(set: ExerciseSession['sets'][number]): string | null {
                 v-for="set in session.sets"
                 :key="set.set_number"
                 class="whitespace-nowrap"
-                :class="set.is_warmup ? 'text-gray-400' : 'text-gray-700'"
+                :class="set.is_warmup ? 'text-mu' : 'text-tx'"
               >
                 <template v-if="set.is_warmup">(W) </template>
                 {{ formatWeight(set.weight_kg) }} x {{ set.reps ?? '--' }}<template v-if="rpeLabel(set)"> &middot; {{ rpeLabel(set) }}</template>

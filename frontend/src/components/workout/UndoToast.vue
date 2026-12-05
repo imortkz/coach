@@ -15,10 +15,10 @@ const emit = defineEmits<{
       v-if="visible"
       class="fixed left-0 right-0 z-50 flex justify-center bottom-20 sm:bottom-4"
     >
-      <div class="mx-4 bg-gray-800 text-white rounded-lg shadow-lg px-4 py-3 flex items-center gap-3 max-w-md">
+      <div class="mx-4 bg-tx text-bg rounded-lg shadow-lg px-4 py-3 flex items-center gap-3 max-w-md">
         <span class="text-sm flex-1">{{ message }}</span>
         <button
-          class="text-sm font-bold text-blue-400 hover:text-blue-300 transition-colors uppercase tracking-wide"
+          class="text-sm font-bold text-bg underline hover:opacity-80 transition-colors uppercase tracking-wide"
           @click="emit('undo')"
         >
           Undo

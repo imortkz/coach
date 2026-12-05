@@ -25,18 +25,18 @@ function totalSets(program: typeof programs.value[0]): number {
 
 <template>
   <div>
-    <h1 class="text-2xl font-bold text-gray-900 mb-2">{{ t('workout.pick_title') }}</h1>
-    <p class="text-gray-500 text-sm mb-6">{{ t('workout.pick_subtitle') }}</p>
+    <h1 class="text-2xl font-bold text-tx mb-2">{{ t('workout.pick_title') }}</h1>
+    <p class="text-mu text-sm mb-6">{{ t('workout.pick_subtitle') }}</p>
 
-    <div v-if="loading" class="text-center py-12 text-gray-500">
+    <div v-if="loading" class="text-center py-12 text-mu">
       {{ t('workout.loading_programs') }}
     </div>
 
     <div v-else-if="programs.length === 0" class="text-center py-12">
-      <p class="text-gray-500 mb-4">{{ t('workout.no_programs') }}</p>
+      <p class="text-mu mb-4">{{ t('workout.no_programs') }}</p>
       <router-link
         to="/programs/new"
-        class="text-blue-600 hover:text-blue-700 font-medium"
+        class="text-acct hover:text-tx font-medium"
       >
         {{ t('workout.create_program_link') }}
       </router-link>
@@ -46,11 +46,11 @@ function totalSets(program: typeof programs.value[0]): number {
       <button
         v-for="program in programs"
         :key="program.id"
-        class="w-full text-left border border-gray-200 rounded-lg p-4 hover:border-blue-300 hover:bg-blue-50/50 transition-colors active:bg-blue-50"
+        class="w-full text-left border border-line rounded-lg p-4 hover:border-acc hover:bg-acc/10 transition-colors active:bg-acc/15"
         @click="emit('select', program.id)"
       >
-        <h2 class="font-semibold text-gray-900">{{ program.name }}</h2>
-        <p class="text-sm text-gray-500 mt-1">
+        <h2 class="font-semibold text-tx">{{ program.name }}</h2>
+        <p class="text-sm text-mu mt-1">
           {{ t('programs.exercise_count', program.exercises.length) }}
           <span class="mx-1">&middot;</span>
           {{ t('workout.set_count', totalSets(program)) }}

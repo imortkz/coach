@@ -276,43 +276,43 @@ onMounted(async () => {
 
 <template>
   <div>
-    <h1 class="text-2xl font-bold text-gray-900 mb-6">
+    <h1 class="text-2xl font-bold text-tx mb-6">
       {{ isEditMode ? t('programs.edit') : t('programs.new') }}
     </h1>
 
-    <div v-if="loadingProgram" class="text-center py-12 text-gray-500">
+    <div v-if="loadingProgram" class="text-center py-12 text-mu">
       {{ t('programs.loading_one') }}
     </div>
 
     <div v-else>
       <!-- Error banner -->
-      <div v-if="formError" class="mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
+      <div v-if="formError" class="mb-4 p-3 bg-danger/10 text-danger rounded-lg text-sm">
         {{ formError }}
       </div>
 
       <!-- Program name -->
       <div class="mb-6">
-        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('programs.name_label') }}</label>
+        <label class="block text-sm font-medium text-tx mb-1">{{ t('programs.name_label') }}</label>
         <input
           v-model="programName"
           type="text"
           :placeholder="t('programs.name_placeholder')"
-          class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+          class="w-full px-3 py-2 border border-line rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-acc focus:border-acc"
         />
       </div>
 
       <!-- Rest timer toggle -->
       <label class="flex items-center gap-2 mb-6 cursor-pointer">
         <input v-model="restTimerDisabled" type="checkbox"
-          class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-        <span class="text-sm text-gray-700">{{ t('programs.disable_rest_timer') }}</span>
+          class="rounded border-line text-acct focus:ring-acc" />
+        <span class="text-sm text-tx">{{ t('programs.disable_rest_timer') }}</span>
       </label>
 
       <!-- Exercise list -->
       <div class="mb-6">
-        <h2 class="text-sm font-medium text-gray-700 mb-3">{{ t('programs.exercises_section') }}</h2>
+        <h2 class="text-sm font-medium text-tx mb-3">{{ t('programs.exercises_section') }}</h2>
 
-        <div v-if="exercises.length === 0" class="text-center py-8 text-gray-400 text-sm border border-dashed border-gray-300 rounded-lg">
+        <div v-if="exercises.length === 0" class="text-center py-8 text-mu text-sm border border-dashed border-line rounded-lg">
           {{ t('programs.no_exercises_added') }}
         </div>
 
@@ -321,10 +321,10 @@ onMounted(async () => {
             v-for="(block, blockIdx) in exerciseBlocks"
             :key="block.key"
             :data-testid="block.group ? 'superset-block' : 'exercise-block'"
-            :class="block.group ? 'border-2 border-blue-200 rounded-xl p-2 space-y-2' : ''"
+            :class="block.group ? 'border-2 border-acc rounded-xl p-2 space-y-2' : ''"
           >
             <div v-if="block.group" class="flex items-center justify-between px-2 py-1">
-              <span class="text-xs font-semibold uppercase tracking-wide text-blue-600">
+              <span class="text-xs font-semibold uppercase tracking-wide text-acct">
                 {{ t('programs.superset_label') }}
               </span>
               <div class="flex items-center gap-1">
@@ -332,7 +332,7 @@ onMounted(async () => {
                   data-testid="block-up"
                   @click="moveBlock(blockIdx, -1)"
                   :disabled="blockIdx === 0"
-                  class="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  class="p-1.5 text-mu hover:text-tx disabled:opacity-30 disabled:cursor-not-allowed"
                   :title="t('programs.move_up')"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -343,7 +343,7 @@ onMounted(async () => {
                   data-testid="block-down"
                   @click="moveBlock(blockIdx, 1)"
                   :disabled="blockIdx === exerciseBlocks.length - 1"
-                  class="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  class="p-1.5 text-mu hover:text-tx disabled:opacity-30 disabled:cursor-not-allowed"
                   :title="t('programs.move_down')"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -351,7 +351,7 @@ onMounted(async () => {
                   </svg>
                 </button>
                 <button
-                  class="text-xs font-medium text-red-500 hover:text-red-700"
+                  class="text-xs font-medium text-danger hover:text-danger"
                   :title="t('programs.remove_exercise_title')"
                   @click="removeSupersetGroup(block.group)"
                 >
@@ -362,13 +362,13 @@ onMounted(async () => {
             <div
               v-for="{ ex, exIdx } in block.items"
               :key="exIdx"
-              class="border border-gray-200 rounded-lg overflow-hidden"
+              class="border border-line rounded-lg overflow-hidden"
             >
             <!-- Exercise header -->
-            <div class="flex items-center justify-between px-4 py-3 bg-gray-50">
+            <div class="flex items-center justify-between px-4 py-3 bg-s2">
               <div>
-                <span class="font-medium text-gray-900 text-sm">{{ displayName(ex.exercise) }}</span>
-                <span v-if="ex.exercise.equipment" class="ml-2 text-xs px-2 py-0.5 bg-gray-200 text-gray-600 rounded-full">
+                <span class="font-medium text-tx text-sm">{{ displayName(ex.exercise) }}</span>
+                <span v-if="ex.exercise.equipment" class="ml-2 text-xs px-2 py-0.5 bg-s3 text-mu rounded-full">
                   {{ ex.exercise.equipment }}
                 </span>
               </div>
@@ -377,7 +377,7 @@ onMounted(async () => {
                   data-testid="block-up"
                   @click="moveBlock(blockIdx, -1)"
                   :disabled="blockIdx === 0"
-                  class="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  class="p-1.5 text-mu hover:text-tx disabled:opacity-30 disabled:cursor-not-allowed"
                   :title="t('programs.move_up')"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -388,7 +388,7 @@ onMounted(async () => {
                   data-testid="block-down"
                   @click="moveBlock(blockIdx, 1)"
                   :disabled="blockIdx === exerciseBlocks.length - 1"
-                  class="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  class="p-1.5 text-mu hover:text-tx disabled:opacity-30 disabled:cursor-not-allowed"
                   :title="t('programs.move_down')"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -397,7 +397,7 @@ onMounted(async () => {
                 </button>
                 <button
                   @click="removeExercise(exIdx)"
-                  class="p-1.5 text-red-400 hover:text-red-600 ml-1"
+                  class="p-1.5 text-danger hover:text-danger ml-1"
                   :title="t('programs.remove_exercise_title')"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -415,16 +415,16 @@ onMounted(async () => {
                   :key="setIdx"
                   class="flex items-center gap-3 text-sm"
                 >
-                  <span class="text-gray-500 w-12 shrink-0">{{ t('programs.set_n', { n: setIdx + 1 }) }}</span>
+                  <span class="text-mu w-12 shrink-0">{{ t('programs.set_n', { n: setIdx + 1 }) }}</span>
 
                   <div class="flex items-center gap-1">
                     <input
                       v-model.number="set.target_reps"
                       type="number"
                       min="1"
-                      class="w-16 px-2 py-1 border border-gray-300 rounded text-sm text-center focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      class="w-16 px-2 py-1 border border-line rounded text-sm text-center focus:outline-none focus:ring-1 focus:ring-acc"
                     />
-                    <span class="text-gray-400 text-xs">{{ t('programs.reps') }}</span>
+                    <span class="text-mu text-xs">{{ t('programs.reps') }}</span>
                   </div>
 
                   <div class="flex items-center gap-1">
@@ -435,23 +435,23 @@ onMounted(async () => {
                       min="0"
                       step="0.5"
                       placeholder="-"
-                      class="w-20 px-2 py-1 border border-gray-300 rounded text-sm text-center focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      class="w-20 px-2 py-1 border border-line rounded text-sm text-center focus:outline-none focus:ring-1 focus:ring-acc"
                     />
-                    <span class="text-gray-400 text-xs">{{ t('programs.kg') }}</span>
+                    <span class="text-mu text-xs">{{ t('programs.kg') }}</span>
                   </div>
 
                   <label class="flex items-center gap-1 cursor-pointer">
                     <input
                       v-model="set.is_warmup"
                       type="checkbox"
-                      class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      class="rounded border-line text-acct focus:ring-acc"
                     />
-                    <span class="text-gray-500 text-xs">{{ t('programs.warmup') }}</span>
+                    <span class="text-mu text-xs">{{ t('programs.warmup') }}</span>
                   </label>
 
                   <button
                     @click="removeSet(exIdx, setIdx)"
-                    class="p-1 text-gray-300 hover:text-red-500 ml-auto"
+                    class="p-1 text-mu hover:text-danger ml-auto"
                     :title="t('programs.remove_set_title')"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
@@ -463,7 +463,7 @@ onMounted(async () => {
 
               <button
                 @click="addSet(exIdx)"
-                class="mt-2 text-xs text-blue-600 hover:text-blue-700 font-medium"
+                class="mt-2 text-xs text-acct hover:text-tx font-medium"
               >
                 + {{ t('programs.add_set') }}
               </button>
@@ -477,64 +477,64 @@ onMounted(async () => {
           <div v-if="!showPicker" class="grid grid-cols-2 gap-2">
             <button
               @click="openPicker('single')"
-              class="py-2.5 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-blue-400 hover:text-blue-600 transition-colors"
+              class="py-2.5 border-2 border-dashed border-line rounded-lg text-sm text-mu hover:border-acc hover:text-tx transition-colors"
             >
               + {{ t('programs.add_exercise') }}
             </button>
             <button
               @click="openPicker('superset')"
-              class="py-2.5 border-2 border-dashed border-blue-200 rounded-lg text-sm text-blue-500 hover:border-blue-400 hover:text-blue-700 transition-colors"
+              class="py-2.5 border-2 border-dashed border-acc rounded-lg text-sm text-acct hover:border-acc hover:text-tx transition-colors"
             >
               + {{ t('programs.add_superset') }}
             </button>
           </div>
 
-          <div v-else class="border border-gray-300 rounded-lg p-3">
+          <div v-else class="border border-line rounded-lg p-3">
             <div class="flex items-center gap-2 mb-2">
               <input
                 :value="searchQuery"
                 @input="searchQuery = ($event.target as HTMLInputElement).value"
                 type="text"
                 :placeholder="t('exercises.search_placeholder')"
-                class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                class="flex-1 px-3 py-2 border border-line rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-acc focus:border-acc"
                 ref="searchInput"
               />
               <button
                 @click="closePicker"
-                class="px-3 py-2 text-sm text-gray-500 hover:text-gray-700"
+                class="px-3 py-2 text-sm text-mu hover:text-tx"
               >
                 {{ t('programs.cancel') }}
               </button>
             </div>
 
             <div class="max-h-48 overflow-y-auto">
-              <div v-if="filteredExercises.length === 0" class="py-3 text-center text-gray-400 text-sm">
+              <div v-if="filteredExercises.length === 0" class="py-3 text-center text-mu text-sm">
                 {{ t('exercises.empty_title') }}
               </div>
               <button
                 v-for="ex in filteredExercises"
                 :key="ex.id"
                 @click="pickerMode === 'single' ? addExercise(ex) : toggleSupersetSelection(ex.id)"
-                class="w-full text-left px-3 py-2 text-sm hover:bg-blue-50 rounded transition-colors flex items-center justify-between"
+                class="w-full text-left px-3 py-2 text-sm hover:bg-acc/10 rounded transition-colors flex items-center justify-between"
               >
-                <span class="flex items-center gap-2 text-gray-900">
+                <span class="flex items-center gap-2 text-tx">
                   <input
                     v-if="pickerMode === 'superset'"
                     type="checkbox"
                     :checked="selectedSupersetIds.has(ex.id)"
                     tabindex="-1"
-                    class="rounded border-gray-300 text-blue-600 pointer-events-none"
+                    class="rounded border-line text-acct pointer-events-none"
                   />
                   {{ displayName(ex) }}
                 </span>
-                <span class="text-xs text-gray-400">{{ ex.equipment }}</span>
+                <span class="text-xs text-mu">{{ ex.equipment }}</span>
               </button>
             </div>
             <button
               v-if="pickerMode === 'superset'"
               data-testid="confirm-superset"
               :disabled="selectedSupersetIds.size < 2"
-              class="mt-3 w-full py-2 rounded-lg bg-blue-600 text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+              class="mt-3 w-full py-2 rounded-lg bg-acc text-black text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
               @click="addSuperset"
             >
               {{ t('programs.add_superset') }}
@@ -548,13 +548,13 @@ onMounted(async () => {
         <button
           @click="handleSave"
           :disabled="saving"
-          class="px-6 py-2.5 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          class="px-6 py-2.5 bg-acc text-black text-sm font-medium rounded-lg hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {{ saving ? t('programs.saving') : t('programs.save') }}
         </button>
         <router-link
           to="/programs"
-          class="px-6 py-2.5 text-gray-600 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+          class="px-6 py-2.5 text-mu text-sm font-medium border border-line rounded-lg hover:bg-s2 transition-colors"
         >
           {{ t('programs.cancel') }}
         </router-link>

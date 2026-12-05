@@ -64,7 +64,7 @@ onMounted(loadData)
     <!-- Header -->
     <div class="flex items-center gap-3 mb-4">
       <button
-        class="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+        class="w-8 h-8 flex items-center justify-center rounded-lg text-mu hover:text-tx hover:bg-s2 transition-colors"
         @click="goBack"
       >
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -72,10 +72,10 @@ onMounted(loadData)
         </svg>
       </button>
       <div>
-        <h1 class="text-xl font-bold text-gray-900">
+        <h1 class="text-xl font-bold text-tx">
           {{ exercise ? displayName(exercise) : t('exercises.title') }}
         </h1>
-        <p v-if="exercise" class="text-xs text-gray-500">
+        <p v-if="exercise" class="text-xs text-mu">
           {{ t('muscle_groups.' + exercise.muscle_group) }} &middot; {{ exercise.equipment }}
         </p>
       </div>
@@ -91,15 +91,15 @@ onMounted(loadData)
 
     <!-- Loading -->
     <div v-if="loading" class="flex items-center justify-center py-12">
-      <div class="h-6 w-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-      <span class="ml-3 text-sm text-gray-500">{{ t('history.loading') }}</span>
+      <div class="h-6 w-6 border-2 border-acc border-t-transparent rounded-full animate-spin"></div>
+      <span class="ml-3 text-sm text-mu">{{ t('history.loading') }}</span>
     </div>
 
     <!-- Error -->
     <div v-else-if="error" class="text-center py-12">
-      <p class="text-sm text-red-600">{{ error }}</p>
+      <p class="text-sm text-danger">{{ error }}</p>
       <button
-        class="mt-3 text-sm text-blue-600 hover:text-blue-700 font-medium"
+        class="mt-3 text-sm text-acct hover:text-tx font-medium"
         @click="loadData"
       >
         {{ t('exercises.try_again') }}
@@ -111,28 +111,28 @@ onMounted(loadData)
       <!-- Progression suggestion banner -->
       <div
         v-if="suggestion && suggestion.type === 'weight'"
-        class="mb-4 px-4 py-3 rounded-lg bg-emerald-50 border border-emerald-200"
+        class="mb-4 px-4 py-3 rounded-lg bg-ok/10 border border-ok/40"
       >
         <div class="flex items-center gap-2">
-          <svg class="w-5 h-5 text-emerald-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-5 h-5 text-ok flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />
           </svg>
-          <p class="text-sm font-medium text-emerald-800">
+          <p class="text-sm font-medium text-ok">
             Next session: try {{ suggestion.suggested_weight_kg }}kg
-            <span v-if="suggestion.increment" class="text-emerald-600">(+{{ suggestion.increment }})</span>
+            <span v-if="suggestion.increment" class="text-ok">(+{{ suggestion.increment }})</span>
           </p>
         </div>
       </div>
 
       <div
         v-else-if="suggestion && suggestion.type === 'reps'"
-        class="mb-4 px-4 py-3 rounded-lg bg-emerald-50 border border-emerald-200"
+        class="mb-4 px-4 py-3 rounded-lg bg-ok/10 border border-ok/40"
       >
         <div class="flex items-center gap-2">
-          <svg class="w-5 h-5 text-emerald-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-5 h-5 text-ok flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />
           </svg>
-          <p class="text-sm font-medium text-emerald-800">
+          <p class="text-sm font-medium text-ok">
             Next session: try {{ suggestion.suggested_reps }} reps (+1)
           </p>
         </div>
@@ -140,13 +140,13 @@ onMounted(loadData)
 
       <div
         v-else-if="suggestion && suggestion.type === 'keep'"
-        class="mb-4 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200"
+        class="mb-4 px-4 py-3 rounded-lg bg-warn/10 border border-warn/40"
       >
         <div class="flex items-center gap-2">
-          <svg class="w-5 h-5 text-amber-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-5 h-5 text-warn flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
           </svg>
-          <p class="text-sm font-medium text-amber-800">
+          <p class="text-sm font-medium text-warn">
             Keep at {{ suggestion.suggested_weight_kg }}kg -- missed reps last time
           </p>
         </div>
@@ -154,8 +154,8 @@ onMounted(loadData)
 
       <!-- Empty state -->
       <div v-if="sessions.length === 0" class="text-center py-12">
-        <p class="text-gray-500 text-sm">No workout history for this exercise yet.</p>
-        <p class="text-gray-400 text-xs mt-1">Complete a workout that includes this exercise to see data here.</p>
+        <p class="text-mu text-sm">No workout history for this exercise yet.</p>
+        <p class="text-mu text-xs mt-1">Complete a workout that includes this exercise to see data here.</p>
       </div>
 
       <template v-else>
@@ -164,14 +164,14 @@ onMounted(loadData)
           <div v-if="sessions.length > 1">
             <ExerciseChart :sessions="sessions" />
           </div>
-          <div v-else class="bg-white rounded-lg border border-gray-200 px-4 py-8 text-center">
-            <p class="text-sm text-gray-400">Not enough data for chart (need at least 2 sessions)</p>
+          <div v-else class="bg-s1 rounded-lg border border-line px-4 py-8 text-center">
+            <p class="text-sm text-mu">Not enough data for chart (need at least 2 sessions)</p>
           </div>
         </div>
 
         <!-- Session table -->
         <div class="mb-4">
-          <h2 class="text-sm font-semibold text-gray-700 mb-2">Recent Sessions</h2>
+          <h2 class="text-sm font-semibold text-tx mb-2">Recent Sessions</h2>
           <SessionTable :sessions="sessions" />
         </div>
       </template>

@@ -29,20 +29,20 @@ const progressPercent = computed(() => {
       v-if="isRunning"
       class="fixed left-0 right-0 z-40 flex justify-center bottom-16 sm:bottom-0 pointer-events-none"
     >
-      <div class="w-full max-w-2xl mx-2 bg-gray-900/90 backdrop-blur-sm text-white rounded-t-xl px-4 py-3 pointer-events-auto">
+      <div class="w-full max-w-2xl mx-2 bg-s3/95 backdrop-blur-sm text-tx rounded-t-xl px-4 py-3 pointer-events-auto">
         <!-- Progress bar -->
-        <div class="h-1 bg-gray-700 rounded-full mb-2 overflow-hidden">
+        <div class="h-1 bg-s3 rounded-full mb-2 overflow-hidden">
           <div
-            class="h-full bg-blue-400 rounded-full transition-all duration-1000 ease-linear"
+            class="h-full bg-acc rounded-full transition-all duration-1000 ease-linear"
             :style="{ width: `${progressPercent}%` }"
           />
         </div>
 
         <div class="flex items-center justify-between">
-          <span class="text-xs text-gray-400 uppercase tracking-wide font-medium">Rest</span>
+          <span class="text-xs text-mu uppercase tracking-wide font-medium">Rest</span>
           <span class="text-lg font-bold tabular-nums">{{ timeDisplay }}</span>
           <button
-            class="px-3 py-1 text-sm font-medium text-blue-400 hover:text-blue-300 transition-colors"
+            class="px-3 py-1 text-sm font-medium text-acct hover:text-tx transition-colors"
             @click="emit('skip')"
           >
             Skip

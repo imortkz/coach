@@ -110,18 +110,18 @@ async function handleUpdate(payload: {
 </script>
 
 <template>
-  <div data-testid="superset-card" class="border-2 border-blue-200 rounded-xl overflow-hidden">
-    <div class="px-4 py-3 bg-blue-50/70 border-b border-blue-100 flex items-center justify-between">
+  <div data-testid="superset-card" class="border-2 border-acc rounded-xl overflow-hidden">
+    <div class="px-4 py-3 bg-acc/10 border-b border-acc flex items-center justify-between">
       <div>
-        <p class="text-xs font-semibold uppercase tracking-wide text-blue-600">
+        <p class="text-xs font-semibold uppercase tracking-wide text-acct">
           {{ t('programs.superset_label') }}
         </p>
-        <p class="text-sm text-gray-600 mt-0.5">
+        <p class="text-sm text-mu mt-0.5">
           {{ members.map((member) => displayName(member.exercise!)).join(' · ') }}
         </p>
       </div>
       <button
-        class="text-xs font-medium text-red-500 hover:text-red-700"
+        class="text-xs font-medium text-danger hover:text-danger"
         :title="t('programs.remove_exercise_title')"
         @click="emit('removeExercise')"
       >
@@ -129,18 +129,18 @@ async function handleUpdate(payload: {
       </button>
     </div>
 
-    <div class="divide-y divide-blue-100">
+    <div class="divide-y divide-line">
       <section
         v-for="(round, roundIndex) in rounds"
         :key="round.number"
         :data-testid="`superset-round-${round.number}`"
         class="py-2"
       >
-        <h3 class="px-4 pb-1 text-xs font-semibold text-blue-600">
+        <h3 class="px-4 pb-1 text-xs font-semibold text-acct">
           {{ t('workout.round_n', { n: round.number }) }}
         </h3>
         <div v-for="{ member, row } in round.items" :key="`${member.exercise_id}:${row.setNumber}`">
-          <p class="px-4 pt-2 text-xs font-medium text-gray-700">
+          <p class="px-4 pt-2 text-xs font-medium text-tx">
             {{ displayName(member.exercise!) }}
           </p>
           <SetRow
@@ -165,11 +165,11 @@ async function handleUpdate(payload: {
       </section>
     </div>
 
-    <div class="border-t border-blue-100 px-4 py-2 flex flex-wrap gap-x-4 gap-y-1">
+    <div class="border-t border-acc px-4 py-2 flex flex-wrap gap-x-4 gap-y-1">
       <button
         v-for="member in members"
         :key="member.exercise_id"
-        class="text-xs text-blue-600 hover:text-blue-700 font-medium"
+        class="text-xs text-acct hover:text-tx font-medium"
         @click="emit('addSet', member.exercise_id)"
       >
         + {{ t('programs.add_set') }} · {{ displayName(member.exercise!) }}
