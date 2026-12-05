@@ -60,7 +60,7 @@
         <label class="block text-sm font-medium text-mu mb-3">
           {{ t('coach.section_title') }}
         </label>
-        <p v-if="coach.enabled === false" data-testid="coach-disabled" class="text-sm text-mu">
+        <p v-if="coach.enabled === false" data-testid="coach-disabled" class="text-sm text-mu mb-2">
           {{ t('coach.disabled_server') }}
         </p>
         <div class="rounded-xl border border-line divide-y divide-line text-sm" :class="!coach.active && 'opacity-50'">
