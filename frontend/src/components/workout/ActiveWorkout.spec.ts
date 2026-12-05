@@ -27,7 +27,7 @@ function programExercise(id: string, order: number, setCount: number, group: str
   }
 }
 
-async function mountWorkout(exercises: ProgramExercise[], logged: WorkoutSet[] = []) {
+async function mountWorkout(exercises: ProgramExercise[], logged: WorkoutSet[] = [], restTimerDisabled = true) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const workouts = useWorkoutsStore()
@@ -38,7 +38,7 @@ async function mountWorkout(exercises: ProgramExercise[], logged: WorkoutSet[] =
   } as never
   vi.spyOn(workouts, 'fetchRestTimerSetting').mockResolvedValue(90)
   vi.spyOn(programs, 'fetchProgram').mockResolvedValue({
-    id: 'p-1', name: 'Day 1', rest_timer_disabled: true, exercises,
+    id: 'p-1', name: 'Day 1', rest_timer_disabled: restTimerDisabled, exercises,
   } as unknown as Program)
   // Behave like the real store: a logged set lands in the active workout.
   vi.spyOn(workouts, 'logSet').mockImplementation(async (data) => {
@@ -190,5 +190,96 @@ describe('ActiveWorkout — all exercises drawer', () => {
     await wrapper.find('[data-testid="drawer-add-set-bench"]').trigger('click')
     await wrapper.find('[data-testid="drawer-select"]').trigger('click')
     expect(wrapper.find('[data-testid="set-row-2"]').exists()).toBe(true)
+  })
+})
+
+describe('ActiveWorkout — rest screen', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const rest = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="rest-screen"]')
+
+  it('replaces the focus screen after a set and returns to it on skip', async () => {
+    const { wrapper } = await mountWorkout([programExercise('bench', 1, 3)], [], false)
+    expect(rest(wrapper).exists()).toBe(false)
+    await record(wrapper)
+    expect(rest(wrapper).exists()).toBe(true)
+    expect(wrapper.find('[data-testid="record-btn"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="discard-btn"]').exists()).toBe(true) // header stays
+    expect(wrapper.find('[data-testid="rest-remaining"]').text()).toBe('1:30')
+
+    await wrapper.find('[data-testid="rest-skip"]').trigger('click')
+    expect(rest(wrapper).exists()).toBe(false)
+    expect(title(wrapper)).toBe('BENCH')
+  })
+
+  it('returns to the focus screen and vibrates when the rest runs out', async () => {
+    const vibrate = vi.fn()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const { wrapper } = await mountWorkout([programExercise('bench', 1, 3)], [], false)
+    await record(wrapper)
+    await vi.advanceTimersByTimeAsync(91_000)
+    expect(rest(wrapper).exists()).toBe(false)
+    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="record-btn"]').exists()).toBe(true)
+  })
+
+  it('does not vibrate when skipped, and a tap on the screen does not close it', async () => {
+    const vibrate = vi.fn()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const { wrapper } = await mountWorkout([programExercise('bench', 1, 3)], [], false)
+    await record(wrapper)
+    await rest(wrapper).trigger('click')
+    expect(rest(wrapper).exists()).toBe(true)
+    await wrapper.find('[data-testid="rest-skip"]').trigger('click')
+    expect(vibrate).not.toHaveBeenCalled()
+  })
+
+  it('adjusts the remaining time with +30 / −15', async () => {
+    const { wrapper } = await mountWorkout([programExercise('bench', 1, 3)], [], false)
+    await record(wrapper)
+    await wrapper.find('[data-testid="rest-plus"]').trigger('click')
+    expect(wrapper.find('[data-testid="rest-remaining"]').text()).toBe('2:00')
+    expect(rest(wrapper).text()).toContain('of 2:00')
+    await wrapper.find('[data-testid="rest-minus"]').trigger('click')
+    expect(wrapper.find('[data-testid="rest-remaining"]').text()).toBe('1:45')
+  })
+
+  it('does not start a rest when the program disables the timer', async () => {
+    const { wrapper } = await mountWorkout([programExercise('bench', 1, 3)], [], true)
+    await record(wrapper)
+    expect(rest(wrapper).exists()).toBe(false)
+  })
+
+  it('names the next set of the same exercise', async () => {
+    const { wrapper } = await mountWorkout([programExercise('bench', 1, 3)], [], false)
+    await record(wrapper)
+    expect(wrapper.find('[data-testid="rest-label"]').text()).toBe('Rest')
+    expect(wrapper.find('[data-testid="rest-next"]').text()).toBe('Next: BENCH · set 2 · 50 × 8')
+  })
+
+  it('names the next exercise when the block is finished', async () => {
+    const { wrapper } = await mountWorkout([programExercise('bench', 1, 1), programExercise('row', 2, 2)], [], false)
+    await record(wrapper)
+    expect(wrapper.find('[data-testid="rest-next"]').text()).toBe('Next: ROW · set 1 · 50 × 8')
+  })
+
+  it('shows the round and every member of the next round for a superset', async () => {
+    const { wrapper } = await mountWorkout([
+      programExercise('bench', 1, 3, 'g1'), programExercise('row', 2, 3, 'g1'),
+    ], [], false)
+    await record(wrapper) // A1: no rest yet
+    expect(rest(wrapper).exists()).toBe(false)
+    await record(wrapper) // A2: round 1 done
+    expect(wrapper.find('[data-testid="rest-label"]').text()).toBe('Rest · round 1/3')
+    const next = wrapper.find('[data-testid="rest-next"]').text()
+    expect(next).toContain('Next · Superset A · round 2')
+    expect(next).toContain('A1 BENCH')
+    expect(next).toContain('A2 ROW')
+    expect(next).toContain('50 × 8')
   })
 })

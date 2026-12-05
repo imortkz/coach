@@ -6,13 +6,15 @@ import { useProgramsStore } from '@/stores/programs'
 import { useRestTimer } from '@/composables/useRestTimer'
 import { useDisplayName } from '@/composables/useDisplayName'
 import { useSwipeNav } from '@/composables/useSwipeNav'
-import { buildSetRows, allRowsLogged } from '@/composables/useSetRows'
+import { buildSetRows, allRowsLogged, setLabels } from '@/composables/useSetRows'
 import { lastTimeSummary } from '@/composables/useSetDraft'
 import { apiFetch } from '@/lib/apiFetch'
+import type { SetRowData } from '@/composables/useSetRows'
 import type { Program, ProgramExercise, WorkoutSet, PreFillSet } from '@/types'
 import ExerciseCard from './ExerciseCard.vue'
 import SupersetCard from './SupersetCard.vue'
 import RestTimer from './RestTimer.vue'
+import type { RestNext } from './restNext'
 import UndoToast from './UndoToast.vue'
 import WorkoutSummary from './WorkoutSummary.vue'
 import ProgramPicker from './ProgramPicker.vue'
@@ -211,9 +213,11 @@ const prevLabel = computed(() => blockLabel(workoutBlocks.value[focusIndex.value
 const nextLabel = computed(() => blockLabel(workoutBlocks.value[focusIndex.value + 1]))
 
 function goPrev() {
+  if (restTimer.isRunning.value) return
   if (focusIndex.value > 0) currentIndex.value = focusIndex.value - 1
 }
 function goNext() {
+  if (restTimer.isRunning.value) return
   if (focusIndex.value < workoutBlocks.value.length - 1) currentIndex.value = focusIndex.value + 1
 }
 function goTo(index: number) {
@@ -282,12 +286,58 @@ function handleAddSet(exerciseId: string) {
   extraSets.value.push({ exerciseId, setNumber: nextNum })
 }
 
+// Round of the superset that has just been finished, shown on the rest screen.
+const restRound = ref<{ n: number; total: number } | null>(null)
+
 function handleSetLogged() {
   // Start rest timer after a set is logged (unless disabled for this program)
   if (!timerDisabled.value) {
+    const state = blockStates.value[focusIndex.value]
+    restRound.value = currentBlock.value?.group && state ? roundProgress(state.rowsByMember.flat()) : null
     restTimer.start(restTimerSeconds.value)
   }
 }
+
+function roundProgress(rows: SetRowData[]): { n: number; total: number } {
+  const numbers = [...new Set(rows.map((row) => row.setNumber))]
+  const done = numbers.filter((n) => rows.filter((row) => row.setNumber === n).every((row) => row.loggedSet)).length
+  return { n: done, total: numbers.length }
+}
+
+// What to do once the rest is over: the next open set (or superset round) in the
+// current block, or in the next unfinished one when this block is complete.
+const restNext = computed<RestNext | null>(() => {
+  const total = workoutBlocks.value.length
+  for (let step = 0; step < total; step++) {
+    const index = (focusIndex.value + step) % total
+    const state = blockStates.value[index]
+    if (state.complete) continue
+    const block = workoutBlocks.value[index]
+    const allRows = state.rowsByMember.flat()
+    const openNumber = Math.min(...allRows.filter((row) => !row.loggedSet).map((row) => row.setNumber))
+    const items = block.members.flatMap((member, i) => {
+      const row = state.rowsByMember[i].find((candidate) => candidate.setNumber === openNumber && !candidate.loggedSet)
+      return row ? [{ member, row, letter: block.letter ? `${block.letter}${i + 1}` : null }] : []
+    })
+    const first = items[0].row
+    const labels = setLabels(state.rowsByMember[block.members.indexOf(items[0].member)], '')
+    const position = block.group
+      ? t('workout.round_position', { n: [...new Set(allRows.map((row) => row.setNumber))].sort((a, b) => a - b).indexOf(openNumber) + 1 })
+      : first.isWarmup
+        ? t('workout.warmup_position')
+        : t('workout.set_position', { n: labels.get(first.setNumber) })
+    return {
+      title: blockLabel(block) ?? '',
+      position,
+      items: items.map(({ member, row, letter }) => ({
+        letter,
+        name: displayName(member.exercise!),
+        value: `${row.preFillSet?.weight_kg ?? row.templateSet?.target_weight_kg ?? '—'} × ${row.preFillSet?.reps ?? row.templateSet?.target_reps ?? '—'}`,
+      })),
+    }
+  }
+  return null
+})
 
 function handleDeleteSet(setId: string) {
   if (!workoutsStore.activeWorkout) return
@@ -443,7 +493,6 @@ const durationText = computed(() => {
   <div
     ref="rootEl"
     class="max-w-md mx-auto flex flex-col -mt-4 min-h-[calc(100dvh-7.5rem)]"
-    :class="restTimer.isRunning.value && 'pb-24'"
   >
     <!-- Workout Summary modal -->
     <WorkoutSummary
@@ -508,8 +557,19 @@ const durationText = computed(() => {
         </div>
       </div>
 
+      <!-- Rest: replaces the block in focus until it ends or is skipped -->
+      <RestTimer
+        v-if="restTimer.isRunning.value"
+        :remaining="restTimer.remaining.value"
+        :total-seconds="restTimer.total.value"
+        :round="restRound"
+        :next="restNext"
+        @skip="restTimer.skip()"
+        @adjust="restTimer.adjust($event)"
+      />
+
       <!-- Block in focus -->
-      <div v-if="currentBlock" class="mt-4 flex-1 flex flex-col">
+      <div v-else-if="currentBlock" class="mt-3 flex-1 flex flex-col">
         <SupersetCard
           v-if="currentBlock.group"
           :key="currentBlock.key"
@@ -573,15 +633,6 @@ const durationText = computed(() => {
         @select="goTo"
         @remove="handleRemoveBlock"
         @add-set="handleAddSet"
-      />
-
-      <!-- Rest Timer: lifted above the sticky action bar -->
-      <RestTimer
-        :remaining="restTimer.remaining.value"
-        :is-running="restTimer.isRunning.value"
-        :total-seconds="restTimerSeconds"
-        offset-class="bottom-48 md:bottom-32"
-        @skip="restTimer.skip()"
       />
     </template>
 
