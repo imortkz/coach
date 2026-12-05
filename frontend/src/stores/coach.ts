@@ -62,6 +62,19 @@ async function readJson<T>(res: Response | null): Promise<T | null> {
   }
 }
 
+// Why the coach said nothing: the server's X-Coach-Outcome on a 204, or 'error' when
+// the request failed / timed out. 'disabled' (and a 204 without the header) shows nothing.
+export type TipNote = 'silent' | 'error' | 'limit'
+
+function noteFromResponse(res: Response | null): TipNote | null {
+  if (!res) return 'error'
+  if (res.status === 204) {
+    const outcome = res.headers.get('X-Coach-Outcome')
+    return outcome === 'silent' || outcome === 'error' || outcome === 'limit' ? outcome : null
+  }
+  return res.status === 200 ? null : 'error'
+}
+
 export type ReviewState = 'idle' | 'loading' | 'ready' | 'none'
 
 export const useCoachStore = defineStore('coach', () => {
@@ -74,6 +87,7 @@ export const useCoachStore = defineStore('coach', () => {
   // The tip / question of the current workout.
   const tip = ref<CoachMessage | null>(null)
   const thinking = ref(false)
+  const tipNote = ref<TipNote | null>(null)
   const dismissed = ref(false)
   const choice = ref<number | null>(null)
   const userText = ref<string | null>(null)
@@ -95,7 +109,7 @@ export const useCoachStore = defineStore('coach', () => {
 
   const active = computed(() => enabled.value === true)
   const showTip = computed(() => active.value && tip.value !== null && !dismissed.value)
-  const showRestCard = computed(() => active.value && (thinking.value || showTip.value))
+  const showRestCard = computed(() => active.value && (thinking.value || showTip.value || tipNote.value !== null))
   const reviewWanted = computed(() => active.value && reviewOn.value)
 
   function ensureStatus(): Promise<void> {
@@ -130,6 +144,7 @@ export const useCoachStore = defineStore('coach', () => {
     tipAbort = null
     tip.value = null
     thinking.value = false
+    tipNote.value = null
     dismissed.value = false
     choice.value = null
     userText.value = null
@@ -162,6 +177,7 @@ export const useCoachStore = defineStore('coach', () => {
     if (seq !== tipSeq) return
     thinking.value = false
     tip.value = await readJson<CoachMessage>(res)
+    tipNote.value = tip.value ? null : noteFromResponse(res)
   }
 
   function dismissTip() {
@@ -282,7 +298,7 @@ export const useCoachStore = defineStore('coach', () => {
 
   return {
     enabled, tipsOn, reviewOn, active, showTip, showRestCard, reviewWanted,
-    tip, thinking, dismissed, choice, userText, coachReply, replying,
+    tip, thinking, tipNote, dismissed, choice, userText, coachReply, replying,
     reviewState, review, preWorkout,
     ensureStatus, setTipsOn, setReviewOn,
     requestTip, resetTip, dismissTip, replyOption, replyText,

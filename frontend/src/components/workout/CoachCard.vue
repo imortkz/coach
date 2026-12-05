@@ -36,6 +36,16 @@ function send() {
     {{ t('coach.thinking') }}
   </div>
 
+  <!-- Same single line as "thinking", so nothing above or below moves -->
+  <div
+    v-else-if="coach.tipNote && !coach.showTip && !compact"
+    data-testid="coach-note"
+    :data-note="coach.tipNote"
+    class="flex items-center justify-center h-5 text-xs text-mu"
+  >
+    {{ t(`coach.note_${coach.tipNote}`) }}
+  </div>
+
   <div
     v-else-if="coach.showTip && message"
     data-testid="coach-card"

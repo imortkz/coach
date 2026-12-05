@@ -73,8 +73,20 @@ class UsageTotals(BaseModel):
     cache_creation: int = 0
 
 
+class CallStats(UsageTotals):
+    cost_usd: float = 0.0
+
+
 class UsageResponse(BaseModel):
+    """`total` / `by_kind` keep their shape (and now count every model call,
+    including silent and failed ones). `by_kind` keys: tip | reply | review |
+    pre_workout (question is no longer separate: it is a tip the model chose to
+    phrase as a question). New: `by_outcome` (calls per outcome, tokens only for
+    outcomes that called the model), `cost_usd` (estimate)."""
+
     days: int
     total: UsageTotals
     by_kind: dict[str, UsageTotals]
+    by_outcome: dict[str, CallStats] = {}
+    cost_usd: float = 0.0
 

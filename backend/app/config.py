@@ -42,3 +42,11 @@ ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 COACH_MODEL = os.environ.get("COACH_MODEL", "claude-sonnet-5-5")
 COACH_MAX_TIPS_PER_WORKOUT = int(os.environ.get("COACH_MAX_TIPS_PER_WORKOUT", "6"))
 COACH_TIMEOUT_SECONDS = float(os.environ.get("COACH_TIMEOUT_SECONDS", "20"))
+
+# Approximate coach cost, USD per million tokens, Claude Sonnet 5.5.
+# Source: https://platform.claude.com/docs/en/about-claude/pricing
+# Update together with COACH_MODEL; used only for the /api/coach/usage estimate.
+COACH_PRICE_INPUT_PER_MTOK = 2.0
+COACH_PRICE_OUTPUT_PER_MTOK = 10.0
+COACH_PRICE_CACHE_WRITE_PER_MTOK = 2.5
+COACH_PRICE_CACHE_READ_PER_MTOK = 0.10

@@ -38,6 +38,11 @@ frontend only copies into the next set's input fields.
 - `coach_reviews` — `user_id`, `workout_id` (unique per user), `bullets[{type, text}]`,
   `feel` (`drained|ok|more|null`), `created_at`, `usage`.
 
+- `coach_calls` — one row per coach request that decided "call the model or not":
+  `user_id`, `workout_id|null`, `program_id|null`, `endpoint` (`tip|reply|review|pre_workout`),
+  `outcome` (`said|silent|error|limit|disabled|cached`), `usage` (zeros without a model call),
+  `duration_ms`, `error_type` (exception class name only), `created_at`. No prompts or answers.
+
 Existing collections are not modified; no migrations.
 
 ### Endpoints
@@ -45,12 +50,12 @@ Existing collections are not modified; no migrations.
 All under `/api/coach`, authenticated.
 
 - `GET /status` → `{enabled}`
-- `POST /workouts/{id}/tip` `{exercise_id | superset_group, last_set_id}` → message or `204`
+- `POST /workouts/{id}/tip` `{exercise_id | superset_group, last_set_id}` → message or `204` with `X-Coach-Outcome: silent|error|limit|disabled`
 - `POST /messages/{id}/reply` `{option_index}` or `{text}` → `{reply, coach_reply|null}`
 - `GET /workouts/{id}/messages` → conversation
 - `POST /workouts/{id}/review` (after finish, idempotent), `GET …/review`, `PUT …/review/feel`
 - `GET /pre-workout?program_id=` → one note or `204` (cached per last workout of the program)
-- `GET /usage?days=30` → token sums
+- `GET /usage?days=30` → `total`/`by_kind` (model calls incl. silent/failed), `by_outcome`, `cost_usd` estimate (prices in `config.py`)
 
 ### Failure behaviour
 

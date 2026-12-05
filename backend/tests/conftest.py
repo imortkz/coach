@@ -9,7 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from pymongo import AsyncMongoClient
 
 from app.auth.models import User
-from app.coach.models import CoachMessage, CoachReview
+from app.coach.models import CoachCall, CoachMessage, CoachReview
 from app.config import DEV_USER_ID
 from app.exercises.models import Exercise
 from app.programs.models import Program
@@ -34,7 +34,7 @@ async def db():
 
     await init_beanie(
         database=database,
-        document_models=[User, Exercise, Program, Workout, Setting, CoachMessage, CoachReview],
+        document_models=[User, Exercise, Program, Workout, Setting, CoachMessage, CoachReview, CoachCall],
     )
 
     # Expose client so health check can ping it

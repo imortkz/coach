@@ -79,3 +79,28 @@ class CoachReview(Document):
                 unique=True,
             ),
         ]
+
+
+CallEndpoint = Literal["tip", "reply", "review", "pre_workout"]
+CallOutcome = Literal["said", "silent", "error", "limit", "disabled", "cached"]
+
+
+class CoachCall(Document):
+    """One row per coach request that had to decide "call the model or not" —
+    including silent/failed/limited ones, which leave no CoachMessage. Holds no
+    prompts, answers or error text."""
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    workout_id: str | None = None
+    program_id: str | None = None
+    endpoint: CallEndpoint
+    outcome: CallOutcome
+    usage: Usage = Field(default_factory=Usage)  # zeros when the model was not called
+    duration_ms: int = 0
+    error_type: str | None = None  # exception class name only
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    class Settings:
+        name = "coach_calls"
+        indexes = [IndexModel([("user_id", ASCENDING), ("created_at", ASCENDING)])]

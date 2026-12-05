@@ -8,8 +8,9 @@ export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-export function noContent(): Response {
-  return new Response(null, { status: 204 })
+// outcome = the server's X-Coach-Outcome hint on a 204
+export function noContent(outcome?: string): Response {
+  return new Response(null, { status: 204, headers: outcome ? { 'X-Coach-Outcome': outcome } : undefined })
 }
 
 export interface ApiMock {

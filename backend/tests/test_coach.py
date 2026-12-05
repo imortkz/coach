@@ -9,7 +9,7 @@ import pytest_asyncio
 
 from app import config
 from app.coach import llm
-from app.coach.models import CoachMessage, CoachReview, Usage
+from app.coach.models import CoachCall, CoachMessage, CoachReview, Usage
 from app.config import DEV_USER_ID
 from app.exercises.models import Exercise
 from app.programs.models import Program, ProgramExercise, ProgramSet
@@ -26,11 +26,17 @@ class FakeLLM:
         self.queue: list = []
 
     def push(self, data, usage=USAGE):
-        self.queue.append(llm.LLMResult(data=data, usage=usage) if data is not None else None)
+        """data=None queues a failed call (API error/timeout)."""
+        if data is None:
+            self.queue.append(llm.LLMResult(data=None, usage=Usage(), error_type="TimeoutError", duration_ms=5))
+        else:
+            self.queue.append(llm.LLMResult(data=data, usage=usage, duration_ms=5))
 
     async def __call__(self, system, user_text, tool, max_tokens=600):
         self.calls.append({"system": system, "ctx": json.loads(user_text), "tool": tool["name"]})
-        return self.queue.pop(0) if self.queue else None
+        if self.queue:
+            return self.queue.pop(0)
+        return llm.LLMResult(data=None, usage=Usage(), error_type="TimeoutError")
 
 
 @pytest.fixture
@@ -181,7 +187,7 @@ class TestTip:
         assert len(fake_llm.calls) == 2  # no model call once the limit is hit
 
     async def test_api_error_is_204_and_workout_intact(self, client, fake_llm, workout, bench):
-        fake_llm.push(None)  # generate() returns None on any API failure/timeout
+        fake_llm.push(None)  # generate() reports any API failure/timeout as data=None
         r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
         assert r.status_code == 204
         assert len((await Workout.get(workout.id)).sets) == 2
@@ -457,7 +463,7 @@ class TestPreWorkout:
 
 
 class TestUsage:
-    async def test_usage_sums_messages_and_reviews(self, client, fake_llm, test_user):
+    async def test_legacy_messages_and_reviews_still_counted(self, client, fake_llm, test_user):
         await CoachMessage(user_id=test_user.id, kind="tip", role="coach", text="a", usage=USAGE).insert()
         await CoachMessage(user_id=test_user.id, kind="question", role="coach", text="b", usage=USAGE).insert()
         await CoachMessage(user_id=test_user.id, kind="reply", role="user", text="c").insert()
@@ -467,7 +473,91 @@ class TestUsage:
         await old.insert()
         data = (await client.get("/api/coach/usage?days=30")).json()
         assert data["total"] == {"calls": 3, "input_tokens": 4400, "output_tokens": 270, "cache_read": 1800, "cache_creation": 0}
-        assert set(data["by_kind"]) == {"tip", "question", "review"}
+        assert set(data["by_kind"]) == {"tip", "review"}
+
+    async def test_counts_silent_and_error_calls_and_cost(self, client, fake_llm, test_user, workout, bench):
+        fake_llm.push({"silent": True}, usage=Usage(input_tokens=1_000_000, output_tokens=100_000, cache_read=1_000_000, cache_creation=1_000_000))
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 204
+        data = (await client.get("/api/coach/usage")).json()
+        assert await CoachMessage.find_all().count() == 0
+        assert data["total"]["calls"] == 1 and data["total"]["input_tokens"] == 1_000_000
+        assert data["by_kind"]["tip"]["calls"] == 1
+        assert data["by_outcome"]["silent"]["calls"] == 1
+        # 2.0 + 1.0 (0.1M out * 10) + 2.5 + 0.10 = 5.6
+        assert data["by_outcome"]["silent"]["cost_usd"] == pytest.approx(5.6)
+        assert data["cost_usd"] == pytest.approx(5.6)
+
+    async def test_only_own_calls(self, client, fake_llm, db):
+        await CoachCall(user_id="someone-else", endpoint="tip", outcome="said", usage=USAGE).insert()
+        await CoachCall(user_id=DEV_USER_ID, endpoint="tip", outcome="error", usage=Usage()).insert()
+        await CoachCall(user_id=DEV_USER_ID, endpoint="tip", outcome="limit").insert()
+        data = (await client.get("/api/coach/usage")).json()
+        assert data["total"]["calls"] == 1  # limit made no model call
+        assert data["by_outcome"]["limit"]["calls"] == 1 and "said" not in data["by_outcome"]
+
+
+class TestCallLog:
+    async def _calls(self):
+        return await CoachCall.find_all().sort([("created_at", 1)]).to_list()
+
+    async def test_said_and_cached(self, client, fake_llm, workout, bench):
+        fake_llm.push(SAY)
+        assert (await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))).status_code == 200
+        assert (await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))).status_code == 200
+        said, cached = await self._calls()
+        assert (said.endpoint, said.outcome, said.usage, said.workout_id) == ("tip", "said", USAGE, workout.id)
+        assert said.duration_ms == 5 and said.error_type is None
+        assert (cached.outcome, cached.usage) == ("cached", Usage())
+
+    async def test_silent_header_and_row(self, client, fake_llm, workout, bench):
+        fake_llm.push({"silent": True})
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 204 and r.headers["x-coach-outcome"] == "silent"
+        (c,) = await self._calls()
+        assert c.outcome == "silent" and c.usage == USAGE
+
+    async def test_error_header_and_row_without_text(self, client, fake_llm, workout, bench):
+        fake_llm.push(None)
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 204 and r.headers["x-coach-outcome"] == "error"
+        (c,) = await self._calls()
+        assert c.outcome == "error" and c.error_type == "TimeoutError"
+
+    async def test_limit(self, client, fake_llm, workout, bench, test_user, monkeypatch):
+        monkeypatch.setattr(config, "COACH_MAX_TIPS_PER_WORKOUT", 1)
+        await CoachMessage(user_id=test_user.id, workout_id=workout.id, kind="tip", role="coach", text="x").insert()
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 204 and r.headers["x-coach-outcome"] == "limit"
+        (c,) = await self._calls()
+        assert c.outcome == "limit" and c.usage == Usage() and fake_llm.calls == []
+
+    async def test_disabled(self, client, workout, bench, program, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
+        r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
+        assert r.status_code == 204 and r.headers["x-coach-outcome"] == "disabled"
+        r = await client.get(f"/api/coach/pre-workout?program_id={program.id}")
+        assert r.status_code == 204 and r.headers["x-coach-outcome"] == "disabled"
+        assert [c.outcome for c in await self._calls()] == ["disabled", "disabled"]
+
+    async def test_reply_review_pre_workout_rows(self, client, fake_llm, workout, program, test_user):
+        q = CoachMessage(user_id=test_user.id, workout_id=workout.id, kind="tip", role="coach", text="q")
+        await q.insert()
+        fake_llm.push({"silent": True})
+        r = await client.post(f"/api/coach/messages/{q.id}/reply", json={"text": "hi"})
+        assert r.status_code == 200 and r.json()["coach_reply"] is None
+        workout.completed_at = datetime.now(timezone.utc)
+        await workout.save()
+        fake_llm.push(None)
+        r = await client.post(f"/api/coach/workouts/{workout.id}/review")
+        assert r.status_code == 204 and r.headers["x-coach-outcome"] == "error"
+        fake_llm.push({"silent": True})
+        r = await client.get(f"/api/coach/pre-workout?program_id={program.id}")
+        assert r.status_code == 204 and r.headers["x-coach-outcome"] == "silent"
+        r = await client.get(f"/api/coach/pre-workout?program_id={program.id}")
+        assert r.headers["x-coach-outcome"] == "silent"  # cached "nothing to say"
+        got = [(c.endpoint, c.outcome) for c in await self._calls()]
+        assert got == [("reply", "silent"), ("review", "error"), ("pre_workout", "silent"), ("pre_workout", "cached")]
 
 
 class TestLLMWrapper:
@@ -503,16 +593,17 @@ class TestLLMWrapper:
         fmt = kw["output_config"]["format"]
         assert fmt["type"] == "json_schema" and fmt["schema"]["additionalProperties"] is False
 
-    async def test_non_json_text_returns_none(self, monkeypatch):
+    async def test_non_json_text_is_invalid_response(self, monkeypatch):
         monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
         from app.coach.prompts import TIP_TOOL
 
         resp = SimpleNamespace(content=[SimpleNamespace(type="text", text="not json")], usage=SimpleNamespace())
         fake, _ = self._client(lambda: resp)
         monkeypatch.setattr(llm, "_get_client", lambda: fake)
-        assert await llm.generate("S", "{}", TIP_TOOL) is None
+        r = await llm.generate("S", "{}", TIP_TOOL)
+        assert r.data is None and r.error_type == "InvalidResponse"
 
-    async def test_errors_and_timeouts_return_none(self, monkeypatch):
+    async def test_errors_and_timeouts_report_error_type(self, monkeypatch):
         monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
         from app.coach.prompts import TIP_TOOL
 
@@ -521,14 +612,30 @@ class TestLLMWrapper:
 
         fake, _ = self._client(boom)
         monkeypatch.setattr(llm, "_get_client", lambda: fake)
-        assert await llm.generate("S", "{}", TIP_TOOL) is None
+        r = await llm.generate("S", "{}", TIP_TOOL)
+        assert r.data is None and r.error_type == "TimeoutError" and r.usage == Usage()
+        assert "slow" not in repr(r)  # class name only, never the message
 
         fake, _ = self._client(lambda: SimpleNamespace(content=[], usage=None))
         monkeypatch.setattr(llm, "_get_client", lambda: fake)
-        assert await llm.generate("S", "{}", TIP_TOOL) is None
+        assert (await llm.generate("S", "{}", TIP_TOOL)).data is None
+
+    async def test_unusable_answer_keeps_usage(self, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
+        from app.coach.prompts import TIP_TOOL
+
+        resp = SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="oops")],
+            usage=SimpleNamespace(input_tokens=11, output_tokens=2),
+        )
+        fake, _ = self._client(lambda: resp)
+        monkeypatch.setattr(llm, "_get_client", lambda: fake)
+        r = await llm.generate("S", "{}", TIP_TOOL)
+        assert r.data is None and r.usage.input_tokens == 11
 
     async def test_disabled_makes_no_client(self, monkeypatch):
         monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
         monkeypatch.setattr(llm, "_get_client", lambda: (_ for _ in ()).throw(AssertionError("client built")))
         from app.coach.prompts import TIP_TOOL
-        assert await llm.generate("S", "{}", TIP_TOOL) is None
+        r = await llm.generate("S", "{}", TIP_TOOL)
+        assert r.data is None and r.error_type == "Disabled"
