@@ -61,6 +61,7 @@ export default {
     toast_workout_discarded: 'Workout discarded',
     round_n: 'Round {n}',
     finish_short: 'Done',
+    discard_confirm: 'Discard this workout? {n} logged sets will be deleted.',
     discard_title: 'Discard workout',
     block_of: '{n} of {total}',
     col_set: '#',

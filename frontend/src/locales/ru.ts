@@ -61,6 +61,7 @@ export default {
     toast_workout_discarded: 'Тренировка сброшена',
     round_n: 'Раунд {n}',
     finish_short: 'Готово',
+    discard_confirm: 'Сбросить тренировку? Записанные подходы ({n}) будут удалены.',
     discard_title: 'Сбросить тренировку',
     block_of: '{n} из {total}',
     col_set: '#',

@@ -358,6 +358,13 @@ const discarding = ref(false)
 
 function handleDiscard() {
   if (!workoutsStore.activeWorkout) return
+  // The ✕ reads as "close", so guard against losing logged sets by accident.
+  if (
+    workoutsStore.activeWorkout.sets.length > 0 &&
+    !window.confirm(t('workout.discard_confirm', { n: workoutsStore.activeWorkout.sets.length }))
+  ) {
+    return
+  }
   const workoutId = workoutsStore.activeWorkout.id
   discarding.value = true
 
