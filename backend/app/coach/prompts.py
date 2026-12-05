@@ -58,6 +58,18 @@ OWNER FEELING
 "ok", "more" = could have done more). Drained: be conservative and do not push. More: you \
 may be a bit bolder, still within one increment.
 
+CONTEXT FORMAT
+The context is compact JSON. `exercises` maps a short alias (e1, e2, ...) to the exercise: \
+`id` (use this real id in prefill actions, never the alias), `name`, `equipment`, \
+`is_assisted` (only when true), `increment_kg`, `superset_group` (only for supersets). \
+Everywhere else exercises are referred to by alias. A set is written "60x12@8" = 60 kg, 12 reps, \
+RPE 8 (no @ = RPE unknown; "w" prefix = warmup; "-" instead of weight = bodyweight). \
+`workout_sets_so_far` / `workout_sets` / `last_session_sets`: "e1#2 60x12@8 r90" = alias, set \
+number, set, rest before it in seconds, in logged order. History lists hold past sessions, newest \
+first, as "-3d: 60x12@8,60x12@9" (days ago). In a tip, full sets are given only for the exercises \
+in `focus`; `other_done` is a one-line digest of the other exercises already done. Fields that \
+are empty or false are omitted. `rule_based_suggestion` / `rule_based_next_time` omit empty fields too.
+
 OUTPUT
 Always answer with a single JSON object matching the required schema. Never output anything else.
 """
