@@ -33,7 +33,11 @@ watch(
   },
   { immediate: true },
 )
-const hasReview = computed(() => review.value !== null || coach.hasReview(props.workout.id))
+// The badge comes from the server's `has_review` (older responses lack it: then only a review
+// seen this session counts). A coach known to be off shows no badge.
+const hasReview = computed(
+  () => review.value !== null || coach.hasReview(props.workout.id) || (props.workout.has_review === true && coach.enabled !== false),
+)
 const BULLET_MARKS = { good: { mark: '↑', cls: 'text-ok' }, warn: { mark: '!', cls: 'text-warn' }, next: { mark: '→', cls: 'text-coacht' } } as const
 const { displayName } = useDisplayName()
 

@@ -55,6 +55,8 @@ class WorkoutRead(BaseModel):
     started_at: datetime
     completed_at: datetime | None
     sets: list[WorkoutSetRead] = []
+    # Only filled by the list endpoint (one query for the whole page); null elsewhere.
+    has_review: bool | None = None
 
 
 class PreFillSet(BaseModel):

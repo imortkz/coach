@@ -879,3 +879,40 @@ class TestProgression:
             f"/api/exercises/{seed_exercises[0].id}/history?program_id={seed_program.id}"
         )
         assert resp.json()["suggestion"] is None
+
+
+class TestListHasReview:
+    async def test_has_review_flag_one_query(self, client, db, test_user, monkeypatch):
+        from datetime import datetime, timedelta, timezone
+
+        from app.coach.models import CoachReview
+        from app.workouts.models import Workout
+
+        now = datetime.now(timezone.utc)
+        ws = []
+        for i in range(4):
+            w = Workout(user_id=test_user.id, started_at=now - timedelta(days=i + 1), completed_at=now - timedelta(days=i + 1))
+            await w.insert()
+            ws.append(w)
+        await CoachReview(user_id=test_user.id, workout_id=ws[0].id, bullets=[]).insert()
+        await CoachReview(user_id=test_user.id, workout_id=ws[2].id, bullets=[]).insert()
+        # someone else's review of the same workout must not count
+        await CoachReview(user_id="someone-else", workout_id=ws[1].id, bullets=[]).insert()
+
+        calls = []
+        original = CoachReview.find
+
+        def counting_find(*args, **kwargs):
+            calls.append(args)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(CoachReview, "find", counting_find)
+        resp = await client.get("/api/workouts")
+        assert resp.status_code == 200
+        flags = {i["id"]: i["has_review"] for i in resp.json()["items"]}
+        assert flags == {ws[0].id: True, ws[1].id: False, ws[2].id: True, ws[3].id: False}
+        assert len(calls) == 1  # one query for the whole page, not one per workout
+
+    async def test_empty_list_has_no_review_query(self, client, db, test_user):
+        resp = await client.get("/api/workouts")
+        assert resp.status_code == 200 and resp.json()["items"] == []

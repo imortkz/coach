@@ -110,6 +110,41 @@ describe('Progress feed: review of a workout', () => {
     expect(wrapper.find('[data-testid="history-review"]').text()).toContain('Bench: 12 reps')
   })
 
+  it('shows the badge from has_review without any request', async () => {
+    const mock = mockApi({ 'GET /api/coach/status': () => json({ enabled: true }) })
+    const wrapper = mount(WorkoutCard, { global, props: { workout: { ...WORKOUT, has_review: true }, expanded: false, programName: 'Day 1' } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="review-badge"]').exists()).toBe(true)
+    expect(mock.calls.filter((c) => c.path.includes('/review'))).toHaveLength(0)
+  })
+
+  it('no badge when has_review is false or the field is missing (old server)', async () => {
+    mockApi({ 'GET /api/coach/status': () => json({ enabled: true }) })
+    const off = mount(WorkoutCard, { global, props: { workout: { ...WORKOUT, has_review: false }, expanded: false, programName: 'Day 1' } })
+    const missing = mount(WorkoutCard, { global, props: { workout: WORKOUT, expanded: false, programName: 'Day 1' } })
+    await flushPromises()
+    expect(off.find('[data-testid="review-badge"]').exists()).toBe(false)
+    expect(missing.find('[data-testid="review-badge"]').exists()).toBe(false)
+  })
+
+  it('no badge when the server has the coach off', async () => {
+    mockApi({ 'GET /api/coach/status': () => json({ enabled: false }) })
+    const coach = useCoachStore()
+    await coach.ensureStatus()
+    const wrapper = mount(WorkoutCard, { global, props: { workout: { ...WORKOUT, has_review: true }, expanded: false, programName: 'Day 1' } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="review-badge"]').exists()).toBe(false)
+  })
+
+  it('no longer reads or writes the localStorage review-id hack', async () => {
+    localStorage.setItem('coach_review_ids', JSON.stringify(['w1']))
+    mockApi({ 'GET /api/coach/status': () => json({ enabled: true }) })
+    const coach = useCoachStore()
+    await coach.ensureStatus()
+    expect(coach.hasReview('w1')).toBe(false)
+    expect(localStorage.getItem('coach_review_ids')).toBeNull()
+  })
+
   it('shows neither badge nor review on 404', async () => {
     mockApi({ 'GET /api/coach/status': () => json({ enabled: true }), 'GET /api/coach/workouts/w1/review': () => json({ detail: 'x' }, 404) })
     const wrapper = card(true)

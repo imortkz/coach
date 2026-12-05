@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
+from app.coach.models import CoachReview
 from app.exercises.models import Exercise
 from app.exercises.schemas import ExerciseRead
 from app.programs.models import Program
@@ -336,9 +337,18 @@ async def list_workouts(
     name_ru_map = await _name_ru_map(
         {s.exercise_id for w in workouts for s in w.sets}
     )
-    return WorkoutListResponse(
-        items=[_workout_to_read(w, name_ru_map) for w in workouts]
-    )
+    # One query for the whole page (no N+1): which of these workouts have a coach review.
+    reviewed: set[str] = set()
+    if workouts:
+        reviews = await CoachReview.find(
+            {"user_id": current_user.id, "workout_id": {"$in": [w.id for w in workouts]}}
+        ).to_list()
+        reviewed = {r.workout_id for r in reviews}
+
+    items = [_workout_to_read(w, name_ru_map) for w in workouts]
+    for item in items:
+        item.has_review = item.id in reviewed
+    return WorkoutListResponse(items=items)
 
 
 @router.post("", response_model=WorkoutStartResponse, status_code=201)
