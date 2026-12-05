@@ -41,6 +41,9 @@ services:
       # Leave empty to disable. See .env.example.
       AGENT_API_TOKEN: ${AGENT_API_TOKEN:-}
       AGENT_USER_TELEGRAM_ID: ${AGENT_USER_TELEGRAM_ID:-0}
+      # AI coach (Anthropic). Empty ANTHROPIC_API_KEY = coach disabled.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      COACH_MODEL: ${COACH_MODEL:-claude-sonnet-5-5}
     networks:
       - gymcoach
     depends_on:

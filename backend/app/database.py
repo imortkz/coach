@@ -25,6 +25,7 @@ async def init_db(
     global client
 
     from app.auth.models import User
+    from app.coach.models import CoachMessage, CoachReview
     from app.exercises.models import Exercise
     from app.programs.models import Program
     from app.workouts.models import Setting, Workout
@@ -39,7 +40,7 @@ async def init_db(
 
     await init_beanie(
         database=db,
-        document_models=[User, Exercise, Program, Workout, Setting],
+        document_models=[User, Exercise, Program, Workout, Setting, CoachMessage, CoachReview],
     )
 
 

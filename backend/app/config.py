@@ -34,3 +34,11 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 # without invalidating anyone's login session. Disabled when empty.
 AGENT_API_TOKEN = os.environ.get("AGENT_API_TOKEN", "")
 AGENT_USER_TELEGRAM_ID = int(os.environ.get("AGENT_USER_TELEGRAM_ID", "0"))
+
+# AI coach (Anthropic). Empty ANTHROPIC_API_KEY disables the coach entirely:
+# every coach endpoint then answers "disabled" and the app behaves as before.
+# The key must never be logged.
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+COACH_MODEL = os.environ.get("COACH_MODEL", "claude-sonnet-5-5")
+COACH_MAX_TIPS_PER_WORKOUT = int(os.environ.get("COACH_MAX_TIPS_PER_WORKOUT", "6"))
+COACH_TIMEOUT_SECONDS = float(os.environ.get("COACH_TIMEOUT_SECONDS", "20"))
