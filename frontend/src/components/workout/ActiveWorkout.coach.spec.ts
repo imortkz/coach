@@ -77,6 +77,46 @@ describe('ActiveWorkout with the coach off on the server', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['silent', 'Coach: nothing to add'],
+    ['error', 'Coach unavailable right now'],
+    ['limit', 'Coach: tip limit for this workout reached'],
+  ])('replaces "thinking" with a quiet line on a %s 204', async (outcome, text) => {
+    const { wrapper } = await mountWorkout(routes({
+      'GET /api/coach/status': () => json({ enabled: true }),
+      'POST /api/coach/workouts/w1/tip': () => noContent(outcome),
+    }))
+    await logSet(wrapper)
+    expect(find(wrapper, 'coach-thinking').exists()).toBe(false)
+    expect(find(wrapper, 'coach-note').text()).toBe(text)
+    expect(find(wrapper, 'coach-card').exists()).toBe(false)
+    expect(find(wrapper, 'rest-skip').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('shows no line at all for a disabled 204', async () => {
+    const { wrapper } = await mountWorkout(routes({
+      'GET /api/coach/status': () => json({ enabled: true }),
+      'POST /api/coach/workouts/w1/tip': () => noContent('disabled'),
+    }))
+    await logSet(wrapper)
+    expect(find(wrapper, 'coach-thinking').exists()).toBe(false)
+    expect(find(wrapper, 'coach-note').exists()).toBe(false)
+    expect(find(wrapper, 'coach-slot').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the Russian line', async () => {
+    i18n.global.locale.value = 'ru'
+    const { wrapper } = await mountWorkout(routes({
+      'GET /api/coach/status': () => json({ enabled: true }),
+      'POST /api/coach/workouts/w1/tip': () => noContent('silent'),
+    }))
+    await logSet(wrapper)
+    expect(find(wrapper, 'coach-note').text()).toBe('Тренер: без замечаний')
+    wrapper.unmount()
+  })
+
   it('saves and closes the workout like before', async () => {
     const { wrapper, mock } = await mountWorkout(routes({ 'GET /api/coach/status': () => json({ enabled: false }) }))
     await logSet(wrapper)

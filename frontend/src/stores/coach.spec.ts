@@ -53,6 +53,40 @@ describe('tips', () => {
     expect(coach.showRestCard).toBe(false)
   })
 
+  it.each([
+    ['silent', 'silent'],
+    ['error', 'error'],
+    ['limit', 'limit'],
+  ])('keeps the X-Coach-Outcome %s of a 204 as a quiet note', async (outcome, note) => {
+    mockApi({ ...status, 'POST /api/coach/workouts/w1/tip': () => noContent(outcome) })
+    const coach = useCoachStore()
+    await coach.requestTip(TIP_ARGS)
+    expect(coach.tip).toBeNull()
+    expect(coach.tipNote).toBe(note)
+    expect(coach.showRestCard).toBe(true)
+    coach.resetTip()
+    expect(coach.tipNote).toBeNull()
+  })
+
+  it('shows nothing for a disabled 204, a 204 without the header, or a 200', async () => {
+    const coach = useCoachStore()
+    for (const res of [() => noContent('disabled'), () => noContent(), () => json(TIP)]) {
+      mockApi({ ...status, 'POST /api/coach/workouts/w1/tip': res })
+      await coach.requestTip(TIP_ARGS)
+      expect(coach.tipNote).toBeNull()
+    }
+    expect(coach.showRestCard).toBe(true) // the 200 tip itself
+    coach.resetTip()
+    expect(coach.showRestCard).toBe(false)
+  })
+
+  it('treats an HTTP error as unavailable', async () => {
+    mockApi({ ...status, 'POST /api/coach/workouts/w1/tip': () => json({ detail: 'x' }, 500) })
+    const coach = useCoachStore()
+    await coach.requestTip(TIP_ARGS)
+    expect(coach.tipNote).toBe('error')
+  })
+
   it('keeps the card of a 200 tip and sends the exercise', async () => {
     const api = mockApi({ ...status, 'POST /api/coach/workouts/w1/tip': () => json(TIP) })
     const coach = useCoachStore()
@@ -80,6 +114,7 @@ describe('tips', () => {
     await pending
     expect(coach.thinking).toBe(false)
     expect(coach.tip).toBeNull()
+    expect(coach.tipNote).toBe('error') // own timeout = unavailable
     expect(warn).toHaveBeenCalled()
   })
 
