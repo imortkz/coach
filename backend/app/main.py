@@ -55,6 +55,7 @@ app.add_middleware(
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Coach-Outcome"],  # why a coach 204 is empty (dev cross-origin only)
 )
 
 # Public auth routes (login, dev-login)
