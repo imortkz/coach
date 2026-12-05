@@ -88,7 +88,7 @@ def _review_read(r: CoachReview) -> ReviewRead:
 
 
 def _dump(ctx: dict) -> str:
-    return json.dumps(ctx, ensure_ascii=False, default=str)
+    return json.dumps(ctx, ensure_ascii=False, default=str, separators=(",", ":"))
 
 
 async def _owned_workout(workout_id: str, user: User) -> Workout:
@@ -283,7 +283,7 @@ async def _coach_answer_text(question: CoachMessage, owner_reply: CoachMessage, 
     if used >= config.COACH_MAX_TIPS_PER_WORKOUT:
         await _log_call(user, "reply", "limit", workout_id=workout.id)
         return None
-    ctx = await context._base(workout, user.id)
+    ctx = await context._reply_context(workout, user.id)
     ctx["replying_to"] = {"kind": question.kind, "text": question.text}
     ctx["owner_reply"] = owner_reply.text
     result = await llm.generate(prompts.SYSTEM_PROMPT + prompts.REPLY_ADDENDUM, _dump(ctx), prompts.TIP_TOOL)

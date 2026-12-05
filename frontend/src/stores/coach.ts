@@ -6,8 +6,8 @@ import type { CoachFeel, CoachMessage, CoachReview } from '@/types'
 
 const TIPS_KEY = 'coach_tips'
 const REVIEW_KEY = 'coach_review'
-const REVIEW_IDS_KEY = 'coach_review_ids'
-const MAX_REVIEW_IDS = 200
+// Retired: the "has a review" badge now comes from the server (`has_review` on the workout list).
+const LEGACY_REVIEW_IDS_KEY = 'coach_review_ids'
 // The model answers in up to ~20 s on the server; never wait longer than this.
 export const COACH_TIMEOUT_MS = 25_000
 
@@ -27,12 +27,11 @@ function writeFlag(key: string, value: boolean) {
   }
 }
 
-function readIds(): string[] {
+function dropLegacyReviewIds() {
   try {
-    const raw = JSON.parse(localStorage.getItem(REVIEW_IDS_KEY) ?? '[]')
-    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
+    localStorage.removeItem(LEGACY_REVIEW_IDS_KEY)
   } catch {
-    return []
+    // storage unavailable — nothing to clean up
   }
 }
 
@@ -101,9 +100,9 @@ export const useCoachStore = defineStore('coach', () => {
   const review = ref<CoachReview | null>(null)
   let reviewAbort: AbortController | null = null
 
-  // Reviews fetched for the Progress feed, and which workouts are known to have one.
+  // Reviews fetched for the Progress feed / created this session.
   const reviewCache = ref<Record<string, CoachReview | null>>({})
-  const reviewIds = ref(new Set<string>(readIds()))
+  dropLegacyReviewIds()
 
   const preWorkout = ref<Record<string, CoachMessage | null>>({})
 
@@ -217,17 +216,6 @@ export const useCoachStore = defineStore('coach', () => {
     coachReply.value = data.coach_reply
   }
 
-  function rememberReview(workoutId: string) {
-    if (reviewIds.value.has(workoutId)) return
-    const ids = [...reviewIds.value, workoutId].slice(-MAX_REVIEW_IDS)
-    reviewIds.value = new Set(ids)
-    try {
-      localStorage.setItem(REVIEW_IDS_KEY, JSON.stringify(ids))
-    } catch {
-      // the badge just won't survive a reload
-    }
-  }
-
   // After "Finish workout" has been saved. 204 / error / timeout => no review card.
   async function requestReview(workoutId: string): Promise<void> {
     reviewAbort?.abort()
@@ -247,7 +235,6 @@ export const useCoachStore = defineStore('coach', () => {
     reviewState.value = data ? 'ready' : 'none'
     if (data) {
       reviewCache.value[workoutId] = data
-      rememberReview(workoutId)
     }
   }
 
@@ -278,12 +265,11 @@ export const useCoachStore = defineStore('coach', () => {
     const res = await coachFetch(`/api/coach/workouts/${workoutId}/review`)
     const data = await readJson<CoachReview>(res)
     if (res && (res.status === 200 || res.status === 404)) reviewCache.value[workoutId] = data
-    if (data) rememberReview(workoutId)
     return data
   }
 
   function hasReview(workoutId: string): boolean {
-    return active.value && (reviewIds.value.has(workoutId) || Boolean(reviewCache.value[workoutId]))
+    return active.value && Boolean(reviewCache.value[workoutId])
   }
 
   // The "before the workout" note; cached per program for the app session.

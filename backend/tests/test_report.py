@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytest_asyncio
 
+from app.exercises.models import Exercise
 from app.workouts.models import Workout, WorkoutSet
 
 
@@ -267,3 +268,52 @@ class TestProgressReport:
         assert resp.status_code == 422
         resp = await client.get("/api/workouts/report?weeks=53")
         assert resp.status_code == 422
+
+
+class TestAssistedRecords:
+    """For assisted exercises (Gravitron) LESS weight = more progress."""
+
+    async def _two_sessions(self, test_user, name, prior_w, period_w):
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        monday = today - timedelta(days=today.weekday())
+        in_period_dt = datetime.combine(monday, datetime.min.time(), tzinfo=timezone.utc).replace(hour=12)
+        ex_id = f"ex-{name}"
+        await Workout(
+            user_id=test_user.id, started_at=now - timedelta(days=50), completed_at=now - timedelta(days=50),
+            sets=[_set(exercise_id=ex_id, exercise_name=name, weight_kg=w, reps=8) for w in prior_w],
+        ).insert()
+        await Workout(
+            user_id=test_user.id, started_at=in_period_dt, completed_at=in_period_dt,
+            sets=[_set(exercise_id=ex_id, exercise_name=name, weight_kg=w, reps=8) for w in period_w],
+        ).insert()
+        return ex_id
+
+    async def _pr(self, client, name):
+        resp = await client.get("/api/workouts/report?weeks=4")
+        assert resp.status_code == 200
+        return {p["exercise_name"]: p for p in resp.json()["personal_records"]}[name]
+
+    async def test_assisted_lower_weight_is_new_pr(self, client, db, test_user):
+        ex_id = await self._two_sessions(test_user, "Assisted Pull-up", [40.0, 45.0], [30.0, 35.0])
+        await Exercise(id=ex_id, name="Assisted Pull-up", muscle_group="Back", equipment="Machine", is_assisted=True).insert()
+        pr = await self._pr(client, "Assisted Pull-up")
+        assert pr["best_weight_in_period"] == pytest.approx(30.0)
+        assert pr["previous_best"] == pytest.approx(40.0)
+        assert pr["is_new_pr"] is True
+
+    async def test_assisted_higher_weight_is_not_pr(self, client, db, test_user):
+        ex_id = await self._two_sessions(test_user, "Assisted Dip", [30.0], [40.0, 50.0])
+        await Exercise(id=ex_id, name="Assisted Dip", muscle_group="Chest", equipment="Machine", is_assisted=True).insert()
+        pr = await self._pr(client, "Assisted Dip")
+        assert pr["best_weight_in_period"] == pytest.approx(40.0)
+        assert pr["previous_best"] == pytest.approx(30.0)
+        assert pr["is_new_pr"] is False
+
+    async def test_regular_exercise_still_uses_max(self, client, db, test_user):
+        ex_id = await self._two_sessions(test_user, "Row", [60.0, 50.0], [55.0, 65.0])
+        await Exercise(id=ex_id, name="Row", muscle_group="Back", equipment="Barbell").insert()
+        pr = await self._pr(client, "Row")
+        assert pr["best_weight_in_period"] == pytest.approx(65.0)
+        assert pr["previous_best"] == pytest.approx(60.0)
+        assert pr["is_new_pr"] is True

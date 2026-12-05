@@ -275,13 +275,15 @@ class TestContext:
         assert ctx["language"] == "ru"
         assert ctx["recent_feel"] == ["drained"]
         focus = ctx["focus"]["exercises"][0]
+        info = ctx["exercises"][focus["ex"]]
         assert focus["rule_based_suggestion"]["type"] == "weight"
         assert focus["rule_based_suggestion"]["suggested_weight_kg"] == 62.5
-        assert focus["increment_kg"] == 2.5 and focus["is_assisted"] is False
-        assert len(focus["history_last_sessions"]) == 1  # past session only, not the active one
-        assert [s["rpe"] for s in ctx["workout_sets_so_far"]] == [7, 10]
+        assert info["increment_kg"] == 2.5 and "is_assisted" not in info and info["id"] == bench.id
+        assert focus["history_last_sessions"] == ["-3d: 60x8@8,60x8@8"]  # past session only, not the active one
+        assert ctx["workout_sets_so_far"][0].startswith(f"{focus['ex']}#1 60x8@7")
+        assert ctx["workout_sets_so_far"][1].startswith(f"{focus['ex']}#2 60x6@10")
         assert any("shoulder" in m["text"] for m in ctx["coach_messages_this_workout"])
-        assert ctx["plan"][0]["exercise"] == "Bench Press"
+        assert ctx["exercises"][ctx["plan"][0]["ex"]]["name"] == "Bench Press"
         assert "SILENCE IS THE DEFAULT" in call["system"]
 
     async def test_assisted_exercise_flag(self, client, fake_llm, test_user, assisted):
@@ -291,8 +293,9 @@ class TestContext:
         await w.insert()
         fake_llm.push({"silent": True})
         await client.post(f"/api/coach/workouts/{w.id}/tip", json=tip_req(w, assisted))
-        focus = fake_llm.calls[0]["ctx"]["focus"]["exercises"][0]
-        assert focus["is_assisted"] is True and focus["increment_kg"] == 2.5
+        ctx = fake_llm.calls[0]["ctx"]
+        info = ctx["exercises"][ctx["focus"]["exercises"][0]["ex"]]
+        assert info["is_assisted"] is True and info["increment_kg"] == 2.5
 
     async def test_superset_collects_all_members(self, client, fake_llm, test_user, bench, curl):
         p = Program(user_id=test_user.id, name="Arms", exercises=[_pe(bench, 1, "A"), _pe(curl, 2, "A")])
@@ -307,8 +310,10 @@ class TestContext:
         await client.post(f"/api/coach/workouts/{w.id}/tip", json={"superset_group": "A", "last_set_id": w.sets[-1].id})
         focus = fake_llm.calls[0]["ctx"]["focus"]
         assert focus["superset_group"] == "A"
-        assert {e["exercise_id"] for e in focus["exercises"]} == {bench.id, curl.id}
-        assert [e["increment_kg"] for e in focus["exercises"] if e["exercise_id"] == curl.id] == [2.0]
+        refs = fake_llm.calls[0]["ctx"]["exercises"]
+        assert {refs[e["ex"]]["id"] for e in focus["exercises"]} == {bench.id, curl.id}
+        assert [refs[e["ex"]]["increment_kg"] for e in focus["exercises"] if refs[e["ex"]]["id"] == curl.id] == [2.0]
+        assert all(refs[e["ex"]]["superset_group"] == "A" for e in focus["exercises"])
 
     async def test_old_program_version_plan_is_used(self, client, fake_llm, test_user, bench, workout, program):
         from app.programs.models import ProgramVersion
@@ -321,7 +326,8 @@ class TestContext:
         await workout.save()
         fake_llm.push({"silent": True})
         await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
-        assert fake_llm.calls[0]["ctx"]["plan"][0]["exercise"] == "Bench Press"
+        ctx = fake_llm.calls[0]["ctx"]
+        assert ctx["exercises"][ctx["plan"][0]["ex"]]["name"] == "Bench Press"
 
 
 class TestReply:
@@ -639,3 +645,136 @@ class TestLLMWrapper:
         from app.coach.prompts import TIP_TOOL
         r = await llm.generate("S", "{}", TIP_TOOL)
         assert r.data is None and r.error_type == "Disabled"
+
+
+class TestContextSize:
+    """The context must stay compact and still carry everything the prompt relies on."""
+
+    TIP_MAX_CHARS = 4000
+    REVIEW_MAX_CHARS = 7000
+    PRE_MAX_CHARS = 6000
+
+    @pytest_asyncio.fixture
+    async def big(self, test_user):
+        """8 exercises (2 supersets, one assisted), 4 sets each, 5 past sessions, half logged today."""
+        import random
+
+        rnd = random.Random(1)
+        exes = []
+        for i in range(8):
+            ex = Exercise(
+                name=f"Exercise number {i}", muscle_group="Chest", equipment=["Barbell", "Dumbbell", "Cable", "Machine"][i % 4],
+                is_assisted=(i == 7),
+            )
+            await ex.insert()
+            exes.append(ex)
+        groups = [None, None, "A", "A", "B", "B", None, None]
+        program = Program(
+            user_id=test_user.id, name="Big day",
+            exercises=[
+                ProgramExercise(
+                    exercise_id=e.id, exercise_name=e.name, exercise_equipment=e.equipment, superset_group=groups[i], order=i + 1,
+                    sets=[ProgramSet(set_number=n, target_reps=10, target_weight_kg=40.0 + 5 * i) for n in range(1, 5)],
+                )
+                for i, e in enumerate(exes)
+            ],
+        )
+        await program.insert()
+        now = datetime.now(timezone.utc)
+
+        def sets_for(start, bump, only_first_half=False):
+            out, t = [], start
+            for i, e in enumerate(exes):
+                if only_first_half and i >= 4:
+                    break
+                for n in range(1, 5):
+                    t += timedelta(seconds=rnd.randint(60, 140))
+                    out.append(_ws(e, n, 40.0 + 5 * i + bump, rnd.randint(8, 12), rpe=rnd.randint(6, 10), group=groups[i], at=t))
+            return out
+
+        past = []
+        for k in range(5):
+            start = now - timedelta(days=3 * (k + 1), minutes=60)
+            w = Workout(user_id=test_user.id, program_id=program.id, program_version=1, started_at=start,
+                        completed_at=start + timedelta(minutes=55), sets=sets_for(start, -2.5 * k))
+            await w.insert()
+            past.append(w)
+        start = now - timedelta(minutes=50)
+        current = Workout(user_id=test_user.id, program_id=program.id, program_version=1, started_at=start,
+                          sets=sets_for(start, 2.5, only_first_half=True))
+        await current.insert()
+        await CoachMessage(user_id=test_user.id, workout_id=current.id, kind="tip", role="coach", text="Hold 60.").insert()
+        await Setting(user_id=test_user.id, key="language", value="ru").insert()
+        await CoachReview(user_id=test_user.id, workout_id=past[0].id, bullets=[], feel="ok").insert()
+        return {"exes": exes, "program": program, "past": past, "current": current}
+
+    async def test_tip_context_is_compact_and_complete(self, client, fake_llm, big):
+        cur, exes = big["current"], big["exes"]
+        # last logged set is in the first superset-B exercise block? use superset A (exes[2], exes[3])
+        a_last = [s for s in cur.sets if s.superset_group == "A"][-1]
+        fake_llm.push({"silent": True})
+        r = await client.post(f"/api/coach/workouts/{cur.id}/tip", json={"superset_group": "A", "last_set_id": a_last.id})
+        assert r.status_code in (200, 204)
+        raw = json.dumps(fake_llm.calls[0]["ctx"], ensure_ascii=False, separators=(",", ":"))
+        assert len(raw) < self.TIP_MAX_CHARS
+        ctx = fake_llm.calls[0]["ctx"]
+        for key in ("language", "recent_feel", "coach_messages_this_workout", "focus", "exercises", "workout_sets_so_far", "tips_used"):
+            assert key in ctx
+        refs = ctx["exercises"]
+        focus = ctx["focus"]
+        assert focus["superset_group"] == "A"
+        assert {refs[e["ex"]]["id"] for e in focus["exercises"]} == {exes[2].id, exes[3].id}
+        assert all(e["rule_based_suggestion"] for e in focus["exercises"])
+        assert all(len(e["history_last_sessions"]) <= 3 for e in focus["exercises"])
+        assert all(refs[e["ex"]]["superset_group"] == "A" and "increment_kg" in refs[e["ex"]] for e in focus["exercises"])
+        # sets only for the focus exercises, the rest is a digest
+        focus_aliases = {e["ex"] for e in focus["exercises"]}
+        assert {line.split("#")[0] for line in ctx["workout_sets_so_far"]} == focus_aliases
+        assert len(ctx["other_done"]) == 2  # exes[0], exes[1] done earlier
+        assert ctx["recent_feel"] == ["ok"] and ctx["language"] == "ru"
+
+    async def test_tip_context_keeps_assisted_flag(self, client, fake_llm, big):
+        cur, exes = big["current"], big["exes"]
+        extra = _ws(exes[7], 1, 30.0, 8)
+        cur.sets.append(extra)
+        await cur.save()
+        fake_llm.push({"silent": True})
+        await client.post(f"/api/coach/workouts/{cur.id}/tip", json={"exercise_id": exes[7].id, "last_set_id": extra.id})
+        ctx = fake_llm.calls[0]["ctx"]
+        assert ctx["exercises"][ctx["focus"]["exercises"][0]["ex"]]["is_assisted"] is True
+
+    async def test_review_context_is_compact_and_complete(self, client, fake_llm, big):
+        cur = big["current"]
+        cur.sets = cur.sets  # first half only is fine for a review
+        cur.completed_at = datetime.now(timezone.utc)
+        await cur.save()
+        fake_llm.push(TestReview.REVIEW)
+        await client.post(f"/api/coach/workouts/{cur.id}/review")
+        ctx = fake_llm.calls[0]["ctx"]
+        assert len(json.dumps(ctx, ensure_ascii=False, separators=(",", ":"))) < self.REVIEW_MAX_CHARS
+        for key in ("language", "recent_feel", "coach_messages_this_workout", "rule_based_next_time", "duration_min", "workout_sets", "exercises"):
+            assert key in ctx
+        assert len(ctx["workout_sets"]) == len(cur.sets)  # whole current workout
+        assert all(len(v) <= 2 for v in ctx["history_previous_sessions"].values())
+
+    async def test_pre_workout_context_is_compact_and_complete(self, client, fake_llm, big):
+        program = big["program"]
+        fake_llm.push({"silent": True})
+        r = await client.get(f"/api/coach/pre-workout?program_id={program.id}")
+        assert r.status_code == 204
+        ctx = fake_llm.calls[0]["ctx"]
+        assert len(json.dumps(ctx, ensure_ascii=False, separators=(",", ":"))) < self.PRE_MAX_CHARS
+        for key in ("language", "recent_feel", "rule_based_next_time", "last_session_sets", "plan", "exercises"):
+            assert key in ctx
+        assert ctx["last_session"] == "-3d"
+        assert all(len(v) == 1 for v in ctx["history_previous_sessions"].values())  # one session before the last
+        assert any(v.get("is_assisted") for v in ctx["exercises"].values())
+        assert {v.get("superset_group") for v in ctx["exercises"].values()} >= {"A", "B"}
+
+    def test_system_prompt_is_static(self):
+        """Dynamic text in the cached system prompt would defeat prompt caching."""
+        from app.coach import prompts
+
+        assert prompts.SYSTEM_PROMPT == prompts.SYSTEM_PROMPT
+        for needle in ("2026", "2025", "{", "}"):
+            assert needle not in prompts.SYSTEM_PROMPT.replace('{type:"prefill", exercise_id, weight_kg, reps}', "")

@@ -43,6 +43,8 @@ export interface Workout {
   started_at: string
   completed_at: string | null
   sets: WorkoutSet[]
+  /** Set by GET /api/workouts only: the coach left a review for this workout. */
+  has_review?: boolean | null
 }
 
 export interface ProgramVersionSnapshot {

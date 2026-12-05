@@ -1,6 +1,6 @@
 """Collect everything the coach model needs from the database as plain dicts."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.coach.models import CoachMessage, CoachReview
 from app.exercises.models import Exercise
@@ -13,7 +13,9 @@ from app.workouts.routes import (
     compute_progression,
 )
 
-HISTORY_SESSIONS = 5
+HISTORY_TIP = 3  # past sessions per focus exercise in a tip
+HISTORY_REVIEW = 2  # per exercise in a review
+HISTORY_PRE = 1  # per exercise before a workout (besides the last session itself)
 RECENT_FEELS = 3
 
 
@@ -35,26 +37,62 @@ async def _increment(exercise: Exercise | None, user_id: str) -> float | None:
     return EQUIPMENT_INCREMENTS.get(exercise.equipment)
 
 
-def _set_dict(s: WorkoutSet, started_at: datetime, rest: int | None) -> dict:
-    return {
-        "set_id": s.id,
-        "exercise_id": s.exercise_id,
-        "exercise": s.exercise_name,
-        "superset_group": s.superset_group,
-        "set_number": s.set_number,
-        "weight_kg": s.weight_kg,
-        "reps": s.reps,
-        "rpe": s.rpe,
-        "warmup": s.is_warmup,
-        "rest_before_s": rest,
-        "at_min": round((s.logged_at - started_at).total_seconds() / 60, 1),
-    }
+def _fmt(weight: float | None, reps: int | None, rpe: int | None = None, warmup: bool = False) -> str:
+    """One set as "60x12@8" (w-prefix = warmup, "-" = no weight, e.g. bodyweight)."""
+    w = "-" if weight is None else f"{weight:g}"
+    r = "?" if reps is None else str(reps)
+    return f"{'w' if warmup else ''}{w}x{r}" + (f"@{rpe}" if rpe is not None else "")
 
 
-def _workout_sets(workout: Workout) -> list[dict]:
-    rest = _rest_seconds_map(workout.sets)
-    ordered = sorted(workout.sets, key=lambda s: s.logged_at)
-    return [_set_dict(s, workout.started_at, rest.get(s.id)) for s in ordered]
+def _set_str(s: WorkoutSet) -> str:
+    return _fmt(s.weight_kg, s.reps, s.rpe, s.is_warmup)
+
+
+def _rel_day(when: datetime | None) -> str:
+    if when is None:
+        return "?"
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    days = (datetime.now(timezone.utc).date() - when.date()).days
+    return f"-{days}d"
+
+
+class Refs:
+    """Short aliases (e1, e2, ...) for exercises, so long ids and names appear once
+    in the `exercises` reference map instead of in every set."""
+
+    def __init__(self) -> None:
+        self.alias: dict[str, str] = {}
+        self.info: dict[str, dict] = {}
+
+    def add(self, exercise_id: str) -> str:
+        if exercise_id not in self.alias:
+            self.alias[exercise_id] = f"e{len(self.alias) + 1}"
+        return self.alias[exercise_id]
+
+    def __getitem__(self, exercise_id: str) -> str:
+        return self.add(exercise_id)
+
+    def reference(self) -> dict[str, dict]:
+        return {self.alias[eid]: info for eid, info in self.info.items() if eid in self.alias}
+
+
+def _clean(d: dict) -> dict:
+    return {k: v for k, v in d.items() if v is not None and v != [] and v != {} and v is not False}
+
+
+def _sets_lines(sets: list[WorkoutSet], started_at: datetime, refs: Refs, only: set[str] | None = None) -> list[str]:
+    """Chronological sets as "e1#2 60x8@7 r90" (exercise alias, set number, set, rest before in seconds)."""
+    rest = _rest_seconds_map(sets)
+    out = []
+    for s in sorted(sets, key=lambda x: x.logged_at):
+        if only is not None and s.exercise_id not in only:
+            continue
+        line = f"{refs[s.exercise_id]}#{s.set_number} {_set_str(s)}"
+        if rest.get(s.id) is not None:
+            line += f" r{rest[s.id]}"
+        out.append(line)
+    return out
 
 
 def _plan_exercises(program: Program | None, version: int | None) -> list[ProgramExercise]:
@@ -67,27 +105,22 @@ def _plan_exercises(program: Program | None, version: int | None) -> list[Progra
     return program.exercises
 
 
-def _plan_dict(exercises: list[ProgramExercise]) -> list[dict]:
+def _plan_list(exercises: list[ProgramExercise], refs: Refs) -> list[dict]:
+    """Plan targets as strings ("60x8" per set, w-prefix = warmup), one row per exercise."""
     return [
-        {
-            "exercise_id": pe.exercise_id,
-            "exercise": pe.exercise_name,
-            "superset_group": pe.superset_group,
+        _clean({
+            "ex": refs[pe.exercise_id],
             "targets": [
-                {
-                    "set_number": ps.set_number,
-                    "reps": ps.target_reps,
-                    "weight_kg": ps.target_weight_kg,
-                    "warmup": ps.is_warmup,
-                }
+                _fmt(ps.target_weight_kg, ps.target_reps, None, ps.is_warmup)
                 for ps in sorted(pe.sets, key=lambda s: s.set_number)
             ],
-        }
+        })
         for pe in sorted(exercises, key=lambda e: e.order)
     ]
 
 
-async def _history(exercise_id: str, user_id: str, exclude_workout_id: str | None) -> list[dict]:
+async def _history(exercise_id: str, user_id: str, exclude_workout_id: str | None, limit: int) -> list[str]:
+    """Past sessions, newest first, each as "-3d: 60x12@8,60x12@9"."""
     query: dict = {
         "user_id": user_id,
         "completed_at": {"$ne": None},
@@ -95,29 +128,37 @@ async def _history(exercise_id: str, user_id: str, exclude_workout_id: str | Non
     }
     if exclude_workout_id:
         query["_id"] = {"$ne": exclude_workout_id}
-    workouts = await Workout.find(query).sort([("completed_at", -1)]).limit(HISTORY_SESSIONS).to_list()
+    workouts = await Workout.find(query).sort([("completed_at", -1)]).limit(limit).to_list()
     return [
-        {
-            "date": w.completed_at.date().isoformat() if w.completed_at else None,
-            "sets": [
-                {"weight_kg": s.weight_kg, "reps": s.reps, "rpe": s.rpe, "warmup": s.is_warmup}
-                for s in sorted(w.sets, key=lambda x: x.set_number)
-                if s.exercise_id == exercise_id
-            ],
-        }
+        f"{_rel_day(w.completed_at)}: "
+        + ",".join(
+            _set_str(s) for s in sorted(w.sets, key=lambda x: x.set_number) if s.exercise_id == exercise_id
+        )
         for w in workouts
     ]
 
 
-async def _exercise_info(exercise_id: str, user_id: str, exercise_names: dict[str, str]) -> dict:
+async def _register(refs: Refs, exercise_id: str, user_id: str, names: dict[str, str], group: str | None = None) -> None:
+    """Fill the reference entry for an exercise (name/equipment/assisted/increment once)."""
+    refs.add(exercise_id)
+    existing = refs.info.get(exercise_id)
+    if existing is not None:
+        if group and "superset_group" not in existing:
+            existing["superset_group"] = group
+        return
     exercise = await Exercise.get(exercise_id)
-    return {
-        "exercise_id": exercise_id,
-        "name": exercise.name if exercise else exercise_names.get(exercise_id, ""),
-        "equipment": exercise.equipment if exercise else "",
+    refs.info[exercise_id] = _clean({
+        "id": exercise_id,
+        "name": exercise.name if exercise else names.get(exercise_id, ""),
+        "equipment": exercise.equipment if exercise else None,
         "is_assisted": bool(exercise and exercise.is_assisted),
         "increment_kg": await _increment(exercise, user_id),
-    }
+        "superset_group": group,
+    })
+
+
+def _suggestion(s) -> dict | None:
+    return _clean(s.model_dump()) if s else None
 
 
 async def _recent_feel(user_id: str) -> list[str]:
@@ -147,16 +188,53 @@ async def _conversation(workout_id: str, user_id: str) -> list[dict]:
     return out
 
 
-async def _base(workout: Workout, user_id: str) -> dict:
+async def _register_workout(refs: Refs, workout: Workout, program: Program | None, user_id: str) -> None:
+    """Register plan exercises and everything logged so far (plan order first)."""
+    names = {s.exercise_id: s.exercise_name for s in workout.sets}
+    groups: dict[str, str | None] = {}
+    plan = sorted(_plan_exercises(program, workout.program_version), key=lambda e: e.order)
+    for pe in plan:
+        names.setdefault(pe.exercise_id, pe.exercise_name)
+        groups[pe.exercise_id] = pe.superset_group
+    for s in workout.sets:
+        groups.setdefault(s.exercise_id, s.superset_group)
+    for eid in [pe.exercise_id for pe in plan] + [s.exercise_id for s in workout.sets]:
+        await _register(refs, eid, user_id, names, groups.get(eid))
+
+
+async def _base(workout: Workout, user_id: str, refs: Refs | None = None) -> dict:
+    """Shared context: everything but the per-exercise focus/history. Sets are NOT
+    included here (callers decide how much of the workout the model needs)."""
+    refs = refs or Refs()
     program = await Program.get(workout.program_id) if workout.program_id else None
-    return {
+    await _register_workout(refs, workout, program, user_id)
+    ctx = _clean({
         "language": await get_language(user_id),
-        "program": {"name": program.name, "version": workout.program_version} if program else None,
-        "plan": _plan_dict(_plan_exercises(program, workout.program_version)),
-        "workout_sets_so_far": _workout_sets(workout),
+        "program": f"{program.name} v{workout.program_version}" if program and workout.program_version else (program.name if program else None),
+        "plan": _plan_list(_plan_exercises(program, workout.program_version), refs),
         "coach_messages_this_workout": await _conversation(workout.id, user_id),
         "recent_feel": await _recent_feel(user_id),
-    }
+    })
+    # keep the mandatory keys present even when empty
+    ctx.setdefault("coach_messages_this_workout", [])
+    ctx.setdefault("recent_feel", [])
+    ctx["_refs"] = refs
+    return ctx
+
+
+def _finish(ctx: dict, refs: Refs) -> dict:
+    ctx.pop("_refs", None)
+    out = {"exercises": refs.reference()}
+    out.update(ctx)
+    return out
+
+
+async def _reply_context(workout: Workout, user_id: str) -> dict:
+    """Context for answering a free-text owner reply: the whole workout so far."""
+    ctx = await _base(workout, user_id)
+    refs = ctx["_refs"]
+    ctx["workout_sets_so_far"] = _sets_lines(workout.sets, workout.started_at, refs)
+    return _finish(ctx, refs)
 
 
 def focus_exercise_ids(workout: Workout, program: Program | None, exercise_id: str | None, superset_group: str | None) -> list[str]:
@@ -175,60 +253,86 @@ def focus_exercise_ids(workout: Workout, program: Program | None, exercise_id: s
 
 
 async def build_tip_context(workout: Workout, user_id: str, last_set_id: str, exercise_id: str | None, superset_group: str | None) -> dict:
-    ctx = await _base(workout, user_id)
+    refs = Refs()
+    ctx = await _base(workout, user_id, refs)
     program = await Program.get(workout.program_id) if workout.program_id else None
     names = {s.exercise_id: s.exercise_name for s in workout.sets}
     focus_ids = focus_exercise_ids(workout, program, exercise_id, superset_group)
     focus = []
     for eid in focus_ids:
-        info = await _exercise_info(eid, user_id, names)
+        await _register(refs, eid, user_id, names, superset_group)
         suggestion = (
             await compute_progression(eid, workout.program_id, user_id) if workout.program_id else None
         )
-        info["rule_based_suggestion"] = suggestion.model_dump() if suggestion else None
-        info["history_last_sessions"] = await _history(eid, user_id, workout.id)
-        focus.append(info)
-    ctx["focus"] = {"superset_group": superset_group, "exercises": focus}
-    ctx["last_set_id"] = last_set_id
+        focus.append(_clean({
+            "ex": refs[eid],
+            "rule_based_suggestion": _suggestion(suggestion),
+            "history_last_sessions": await _history(eid, user_id, workout.id, HISTORY_TIP),
+        }))
+    focus_set = set(focus_ids)
+    ctx["focus"] = _clean({"superset_group": superset_group, "exercises": focus})
+    # Full sets only for the exercises in focus; the rest done so far is a one-line digest.
+    ctx["workout_sets_so_far"] = _sets_lines(workout.sets, workout.started_at, refs, only=focus_set)
+    other: dict[str, str] = {}
+    for s in sorted(workout.sets, key=lambda x: x.logged_at):
+        if s.exercise_id in focus_set:
+            continue
+        work = [x for x in workout.sets if x.exercise_id == s.exercise_id and not x.is_warmup]
+        top = max(work, key=lambda x: (x.weight_kg or 0, x.reps or 0), default=None)
+        other[refs[s.exercise_id]] = f"{len(work)} sets, top {_set_str(top)}" if top else "warmup only"
+    if other:
+        ctx["other_done"] = other
     ctx["tips_used"] = sum(1 for m in ctx["coach_messages_this_workout"] if m["role"] == "coach")
-    return ctx
+    return _finish(ctx, refs)
 
 
 async def build_review_context(workout: Workout, user_id: str) -> dict:
-    ctx = await _base(workout, user_id)
+    refs = Refs()
+    ctx = await _base(workout, user_id, refs)
     names = {s.exercise_id: s.exercise_name for s in workout.sets}
-    exercises = []
+    ctx["workout_sets"] = _sets_lines(workout.sets, workout.started_at, refs)
+    history = {}
     for eid in dict.fromkeys(s.exercise_id for s in workout.sets):
-        info = await _exercise_info(eid, user_id, names)
-        info["history_previous_sessions"] = await _history(eid, user_id, workout.id)
-        exercises.append(info)
-    ctx["exercises"] = exercises
+        await _register(refs, eid, user_id, names)
+        past = await _history(eid, user_id, workout.id, HISTORY_REVIEW)
+        if past:
+            history[refs[eid]] = past
+    ctx["history_previous_sessions"] = history
     # After completion compute_progression sees THIS workout as the latest one,
     # so its output is the rule-based suggestion for next time.
     if workout.program_id:
-        ctx["rule_based_next_time"] = {
-            eid: s.model_dump() for eid, s in (await _compute_suggestions(workout.program_id, user_id)).items()
-        }
+        suggestions = await _compute_suggestions(workout.program_id, user_id)
+        ctx["rule_based_next_time"] = {refs[eid]: _suggestion(s) for eid, s in suggestions.items()}
     if workout.completed_at:
         ctx["duration_min"] = round((workout.completed_at - workout.started_at).total_seconds() / 60)
-    return ctx
+    return _finish(ctx, refs)
 
 
 async def build_pre_workout_context(program: Program, last_workout: Workout, user_id: str) -> dict:
+    refs = Refs()
     names = {s.exercise_id: s.exercise_name for s in last_workout.sets}
-    exercises = []
+    groups = {pe.exercise_id: pe.superset_group for pe in program.exercises}
+    for pe in program.exercises:
+        names.setdefault(pe.exercise_id, pe.exercise_name)
+    plan_ids = [pe.exercise_id for pe in sorted(program.exercises, key=lambda e: e.order)]
+    for eid in plan_ids + [s.exercise_id for s in last_workout.sets]:
+        await _register(refs, eid, user_id, names, groups.get(eid))
+    history = {}
     for eid in dict.fromkeys(s.exercise_id for s in last_workout.sets):
-        info = await _exercise_info(eid, user_id, names)
-        info["history_last_sessions"] = await _history(eid, user_id, None)
-        exercises.append(info)
-    return {
+        # the last session itself is in last_session_sets; add one session before it
+        past = await _history(eid, user_id, last_workout.id, HISTORY_PRE)
+        if past:
+            history[refs[eid]] = past
+    suggestions = await _compute_suggestions(program.id, user_id)
+    ctx = _clean({
         "language": await get_language(user_id),
-        "program": {"name": program.name, "version": program.current_version},
-        "plan": _plan_dict(program.exercises),
-        "last_session_sets": _workout_sets(last_workout),
-        "exercises": exercises,
-        "rule_based_next_time": {
-            eid: s.model_dump() for eid, s in (await _compute_suggestions(program.id, user_id)).items()
-        },
+        "program": f"{program.name} v{program.current_version}",
+        "plan": _plan_list(program.exercises, refs),
+        "last_session": _rel_day(last_workout.completed_at),
+        "last_session_sets": _sets_lines(last_workout.sets, last_workout.started_at, refs),
+        "history_previous_sessions": history,
+        "rule_based_next_time": {refs[eid]: _suggestion(s) for eid, s in suggestions.items()},
         "recent_feel": await _recent_feel(user_id),
-    }
+    })
+    ctx.setdefault("recent_feel", [])
+    return _finish(ctx, refs)
