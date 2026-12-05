@@ -1,16 +1,18 @@
 import { ref, watch, type Ref } from 'vue'
 import type { SetRowData } from '@/composables/useSetRows'
-import type { SuggestionInfo } from '@/types'
+import type { DraftOverride, SuggestionInfo } from '@/types'
 
 export interface DraftSource {
   exerciseId: string
   row: SetRowData
   suggestion: SuggestionInfo | null
   showSuggestion: boolean
+  // What the AI coach proposed for this set; beats every other source but a logged set.
+  override?: DraftOverride | null
 }
 
 // Editable weight/reps/RPE for the set currently in focus. Initial values:
-// logged > suggestion (if shown) > last session > program target > empty.
+// logged > coach override > suggestion (if shown) > last session > program target > empty.
 export function useSetDraft(source: Ref<DraftSource | null>) {
   const weight = ref<number | null>(null)
   const reps = ref<number | null>(null)
@@ -24,7 +26,7 @@ export function useSetDraft(source: Ref<DraftSource | null>) {
       rpe.value = null
       return
     }
-    const { row, suggestion, showSuggestion } = src
+    const { row, suggestion, showSuggestion, override } = src
     if (row.loggedSet) {
       weight.value = row.loggedSet.weight_kg
       reps.value = row.loggedSet.reps
@@ -40,6 +42,8 @@ export function useSetDraft(source: Ref<DraftSource | null>) {
     if (showSuggestion && suggestion?.type === 'reps' && suggestion.suggested_reps !== null) {
       reps.value = suggestion.suggested_reps
     }
+    if (override?.weight_kg != null) weight.value = override.weight_kg
+    if (override?.reps != null) reps.value = override.reps
   }
 
   watch(
@@ -47,7 +51,8 @@ export function useSetDraft(source: Ref<DraftSource | null>) {
       const src = source.value
       return src
         ? [src.exerciseId, src.row.setNumber, src.row.loggedSet?.id ?? '', src.row.loggedSet?.rpe ?? '',
-          src.showSuggestion, src.suggestion?.type ?? ''].join('|')
+          src.showSuggestion, src.suggestion?.type ?? '',
+          src.override?.weight_kg ?? '', src.override?.reps ?? ''].join('|')
         : ''
     },
     load,

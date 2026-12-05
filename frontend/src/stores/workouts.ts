@@ -1,7 +1,7 @@
 import { apiFetch } from '@/lib/apiFetch'
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { Workout, WorkoutSet, WorkoutStartResponse, WorkoutActiveResponse, PreFillSet, SuggestionInfo } from '@/types'
+import type { DraftOverride, Workout, WorkoutSet, WorkoutStartResponse, WorkoutActiveResponse, PreFillSet, SuggestionInfo } from '@/types'
 
 const API_BASE = '/api/workouts'
 
@@ -9,8 +9,15 @@ export const useWorkoutsStore = defineStore('workouts', () => {
   const activeWorkout = ref<Workout | null>(null)
   const preFill = ref<Record<string, PreFillSet[]>>({})
   const suggestions = ref<Record<string, SuggestionInfo>>({})
+  // Values the AI coach proposed for the next set of an exercise. They win over the
+  // pre-fill until a set of that exercise is logged; nothing is saved by setting them.
+  const draftOverrides = ref<Record<string, DraftOverride>>({})
   const loading = ref(false)
   const error = ref<string | null>(null)
+
+  function setDraftOverride(exerciseId: string, weight: number | null, reps: number | null) {
+    draftOverrides.value = { ...draftOverrides.value, [exerciseId]: { weight_kg: weight, reps } }
+  }
 
   async function fetchActiveWorkout(): Promise<boolean> {
     loading.value = true
@@ -51,6 +58,7 @@ export const useWorkoutsStore = defineStore('workouts', () => {
       }
       const data: WorkoutStartResponse = await res.json()
       activeWorkout.value = data
+      draftOverrides.value = {}
       preFill.value = data.pre_fill
       suggestions.value = data.suggestions || {}
       return data
@@ -85,6 +93,10 @@ export const useWorkoutsStore = defineStore('workouts', () => {
       }
       const createdSet: WorkoutSet = await res.json()
       activeWorkout.value.sets.push(createdSet)
+      if (data.exercise_id in draftOverrides.value) {
+        const { [data.exercise_id]: _used, ...rest } = draftOverrides.value
+        draftOverrides.value = rest
+      }
       return createdSet
     } catch (e) {
       error.value = e instanceof Error ? e.message : 'Failed to log set'
@@ -213,6 +225,8 @@ export const useWorkoutsStore = defineStore('workouts', () => {
     activeWorkout,
     preFill,
     suggestions,
+    draftOverrides,
+    setDraftOverride,
     loading,
     error,
     fetchActiveWorkout,
