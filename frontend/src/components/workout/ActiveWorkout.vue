@@ -436,6 +436,15 @@ function handleDiscard() {
 
 defineExpose({ flushPendingDeletes, discarding })
 
+// Display names for the finish summary (records), keyed by exercise id.
+const exerciseNames = computed<Record<string, string>>(() => {
+  const out: Record<string, string> = {}
+  for (const pe of program.value?.exercises ?? []) {
+    if (pe.exercise) out[pe.exercise_id] = displayName(pe.exercise)
+  }
+  return out
+})
+
 function handleFinish() {
   showSummary.value = true
 }
@@ -499,6 +508,8 @@ const durationText = computed(() => {
       v-if="showSummary && workoutsStore.activeWorkout"
       :workout="workoutsStore.activeWorkout"
       :program-name="program?.name ?? t('workout.default_program_name')"
+      :exercise-names="exerciseNames"
+      :saving="finishing"
       @confirm="handleConfirmFinish"
       @cancel="handleCancelFinish"
     />
