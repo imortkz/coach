@@ -22,6 +22,7 @@ import UndoToast from './UndoToast.vue'
 import WorkoutSummary from './WorkoutSummary.vue'
 import ProgramPicker from './ProgramPicker.vue'
 import BlockNav from './BlockNav.vue'
+import ConfirmSheet from './ConfirmSheet.vue'
 import ExerciseDrawer, { type DrawerBlock } from './ExerciseDrawer.vue'
 
 const { t } = useI18n()
@@ -430,15 +431,25 @@ function handleRemoveBlock(index: number) {
 // Discard workout state
 const discarding = ref(false)
 
+const showDiscardConfirm = ref(false)
+
+// The ✕ reads as "close", so with logged sets ask first (in-app sheet).
 function handleDiscard() {
   if (!workoutsStore.activeWorkout) return
-  // The ✕ reads as "close", so guard against losing logged sets by accident.
-  if (
-    workoutsStore.activeWorkout.sets.length > 0 &&
-    !window.confirm(t('workout.discard_confirm', { n: workoutsStore.activeWorkout.sets.length }))
-  ) {
+  if (workoutsStore.activeWorkout.sets.length > 0) {
+    showDiscardConfirm.value = true
     return
   }
+  discardWorkout()
+}
+
+function confirmDiscard() {
+  showDiscardConfirm.value = false
+  discardWorkout()
+}
+
+function discardWorkout() {
+  if (!workoutsStore.activeWorkout) return
   const workoutId = workoutsStore.activeWorkout.id
   discarding.value = true
 
@@ -702,6 +713,15 @@ const durationText = computed(() => {
       :visible="undoToast !== null"
       offset-class="top-24"
       @undo="undoToast?.undo()"
+    />
+    <ConfirmSheet
+      :open="showDiscardConfirm"
+      :title="t('workout.discard_title') + '?'"
+      :message="t('workout.discard_confirm', { n: workoutsStore.activeWorkout?.sets.length ?? 0 })"
+      :confirm-label="t('workout.discard')"
+      :cancel-label="t('workout.discard_keep')"
+      @confirm="confirmDiscard"
+      @cancel="showDiscardConfirm = false"
     />
   </div>
 </template>

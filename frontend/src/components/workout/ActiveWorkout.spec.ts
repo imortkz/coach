@@ -217,6 +217,22 @@ describe('ActiveWorkout — rest screen', () => {
     expect(title(wrapper)).toBe('BENCH')
   })
 
+  it('asks in an in-app sheet before discarding a workout with logged sets', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm')
+    const { wrapper } = await mountWorkout([programExercise('bench', 1, 3)], [], false)
+    await record(wrapper)
+    await wrapper.find('[data-testid="discard-btn"]').trigger('click')
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="confirm-sheet"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="confirm-sheet-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="confirm-sheet"]').exists()).toBe(false)
+    expect(wrapper.vm.discarding).toBe(false)
+    await wrapper.find('[data-testid="discard-btn"]').trigger('click')
+    await wrapper.find('[data-testid="confirm-sheet-confirm"]').trigger('click')
+    expect(wrapper.vm.discarding).toBe(true)
+    confirmSpy.mockRestore()
+  })
+
   it('returns to the focus screen and vibrates when the rest runs out', async () => {
     const vibrate = vi.fn()
     Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
