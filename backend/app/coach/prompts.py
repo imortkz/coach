@@ -59,7 +59,7 @@ OWNER FEELING
 may be a bit bolder, still within one increment.
 
 OUTPUT
-Always answer by calling the provided tool. Never output free text.
+Always answer with a single JSON object matching the required schema. Never output anything else.
 """
 
 TIP_TOOL = {
