@@ -272,7 +272,7 @@ export default {
     label: 'ТРЕНЕР',
     label_question: 'ТРЕНЕР · ВОПРОС',
     thinking: 'Тренер думает…',
-    note_silent: 'Тренер: без замечаний',
+    note_silent: 'Тренер: замечаний нет',
     note_error: 'Тренер сейчас недоступен',
     note_limit: 'Тренер: лимит советов на тренировку',
     hide: 'скрыть',

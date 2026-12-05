@@ -78,7 +78,7 @@ describe('ActiveWorkout with the coach off on the server', () => {
   })
 
   it.each([
-    ['silent', 'Coach: nothing to add'],
+    ['silent', 'Coach: no notes'],
     ['error', 'Coach unavailable right now'],
     ['limit', 'Coach: tip limit for this workout reached'],
   ])('replaces "thinking" with a quiet line on a %s 204', async (outcome, text) => {
@@ -113,7 +113,7 @@ describe('ActiveWorkout with the coach off on the server', () => {
       'POST /api/coach/workouts/w1/tip': () => noContent('silent'),
     }))
     await logSet(wrapper)
-    expect(find(wrapper, 'coach-note').text()).toBe('Тренер: без замечаний')
+    expect(find(wrapper, 'coach-note').text()).toBe('Тренер: замечаний нет')
     wrapper.unmount()
   })
 
