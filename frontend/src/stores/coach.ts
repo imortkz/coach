@@ -91,6 +91,8 @@ export const useCoachStore = defineStore('coach', () => {
   const choice = ref<number | null>(null)
   const userText = ref<string | null>(null)
   const coachReply = ref<CoachMessage | null>(null)
+  // Index of the coach-reply option whose prefill was applied (the reply is not a question: no API call).
+  const replyChoice = ref<number | null>(null)
   const replying = ref(false)
   let tipSeq = 0
   let tipAbort: AbortController | null = null
@@ -148,6 +150,7 @@ export const useCoachStore = defineStore('coach', () => {
     choice.value = null
     userText.value = null
     coachReply.value = null
+    replyChoice.value = null
     replying.value = false
   }
 
@@ -214,6 +217,14 @@ export const useCoachStore = defineStore('coach', () => {
     if (!data) return
     userText.value = trimmed
     coachReply.value = data.coach_reply
+  }
+
+  // A prefill button under the coach's answer to a free-text reply: fills the next set's fields only.
+  function applyReplyOption(index: number): void {
+    const option = coachReply.value?.options?.[index]
+    if (!option?.action || option.action.type !== 'prefill' || replyChoice.value !== null) return
+    replyChoice.value = index
+    useWorkoutsStore().setDraftOverride(option.action.exercise_id, option.action.weight_kg, option.action.reps)
   }
 
   // After "Finish workout" has been saved. 204 / error / timeout => no review card.
@@ -284,10 +295,10 @@ export const useCoachStore = defineStore('coach', () => {
 
   return {
     enabled, tipsOn, reviewOn, active, showTip, showRestCard, reviewWanted,
-    tip, thinking, tipNote, dismissed, choice, userText, coachReply, replying,
+    tip, thinking, tipNote, dismissed, choice, userText, coachReply, replyChoice, replying,
     reviewState, review, preWorkout,
     ensureStatus, setTipsOn, setReviewOn,
-    requestTip, resetTip, dismissTip, replyOption, replyText,
+    requestTip, resetTip, dismissTip, replyOption, replyText, applyReplyOption,
     requestReview, resetReview, setFeel, fetchReview, hasReview, loadPreWorkout,
   }
 })

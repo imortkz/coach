@@ -16,6 +16,15 @@ const message = computed(() => coach.tip)
 const isQuestion = computed(() => message.value?.kind === 'question' && message.value.options.length > 0)
 const answered = computed(() => coach.choice !== null || coach.userText !== null)
 const chosen = computed(() => (coach.choice === null ? null : message.value?.options[coach.choice] ?? null))
+// Prefill buttons under the coach's answer to a free-text reply (only options with an action).
+const replyActions = computed(() =>
+  (coach.coachReply?.options ?? [])
+    .map((option, index) => ({ index, label: option.label, action: option.action }))
+    .filter((item) => item.action?.type === 'prefill'),
+)
+const replyChosen = computed(() =>
+  coach.replyChoice === null ? null : coach.coachReply?.options?.[coach.replyChoice] ?? null,
+)
 const thinkingOnly = computed(() => coach.thinking && !coach.showTip)
 
 const draft = ref('')
@@ -103,6 +112,21 @@ function send() {
     <template v-if="coach.userText !== null">
       <p data-testid="coach-user-text" class="mt-2 text-sm text-mu">{{ t('coach.you') }}: {{ coach.userText }}</p>
       <p v-if="coach.coachReply" data-testid="coach-reply" class="mt-1 text-[15px] leading-snug">{{ coach.coachReply.text }}</p>
+      <div v-if="replyActions.length && coach.replyChoice === null && !compact" class="mt-2 flex flex-wrap gap-2">
+        <button
+          v-for="item in replyActions"
+          :key="item.index"
+          type="button"
+          :data-testid="`coach-reply-option-${item.index}`"
+          class="min-h-10 rounded-xl bg-coach text-white dark:text-black font-semibold text-sm px-3"
+          @click="coach.applyReplyOption(item.index)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+      <p v-if="replyChosen" data-testid="coach-reply-chosen" class="mt-2 text-sm text-coacht font-medium">
+        ✓ {{ replyChosen.label }}<span class="text-mu font-normal"> · {{ t('coach.filled') }}</span>
+      </p>
     </template>
 
     <!-- Own words, typed or spoken -->
