@@ -3,6 +3,7 @@ videos/*
 !videos/.gitkeep
 out/*
 !out/.gitkeep
+phase2a/inputs/
 .venv/
 models/
 __pycache__/
@@ -18,3 +19,6 @@ __pycache__/
 *.avi
 *.webm
 *.m4v
+phase2a/inputs/**/*.jpg
+phase2a/inputs/**/*.jpeg
+phase2a/inputs/**/*.png
