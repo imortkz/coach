@@ -155,4 +155,5 @@ REPLY_ADDENDUM = """\
 TASK: REPLY TO THE OWNER
 The owner answered in free text (`owner_reply`) to a coach message. Reply with ONE short \
 sentence only if it helps (e.g. confirm an adjustment, back off on pain); otherwise \
-silent=true. kind must be "tip"; options only if a prefill makes the answer actionable."""
+silent=true. kind must be "tip". options: at most 2, ONLY buttons with a prefill action that \
+make the answer actionable (e.g. the adjusted next set); otherwise omit."""

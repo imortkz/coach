@@ -86,8 +86,11 @@ async def generate(system: str, user_text: str, tool: dict, max_tokens: int = 15
         except ValueError:
             data = None
         if not isinstance(data, dict):
-            logger.warning("coach: model returned no JSON object (stop_reason=%s)", getattr(response, "stop_reason", None))
-            return LLMResult(data=None, usage=usage, error_type="InvalidResponse", duration_ms=elapsed())
+            stop = getattr(response, "stop_reason", None)
+            logger.warning("coach: model returned no JSON object (stop_reason=%s)", stop)
+            # A cut-off answer is a budget problem, not a model problem: keep it distinguishable.
+            error = "MaxTokens" if stop == "max_tokens" else "InvalidResponse"
+            return LLMResult(data=None, usage=usage, error_type=error, duration_ms=elapsed())
         return LLMResult(data=data, usage=usage, duration_ms=elapsed())
     except Exception as exc:  # noqa: BLE001 — timeouts, API errors, bad payloads
         # Log only the exception type: never the key or request body.

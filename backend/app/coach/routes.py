@@ -33,6 +33,9 @@ router = APIRouter(prefix="/coach", tags=["coach"])
 
 MAX_TEXT_CHARS = 300
 MAX_BULLET_CHARS = 200
+# Sonnet 5.5 adaptive thinking spends the output budget before the JSON: at 800 tokens
+# 9 of 12 real reviews were cut (stop_reason=max_tokens); 2500 fit all of them (max ~1.3k).
+REVIEW_MAX_TOKENS = 2500
 COACH_SPEECH_KINDS = ["tip", "question", "reply"]
 
 
@@ -107,6 +110,35 @@ def _reference_weights(workout: Workout) -> dict[str, float]:
     return ref
 
 
+async def _reference_weights_with_history(workout: Workout, user_id: str) -> dict[str, float]:
+    """`_reference_weights` plus an anchor for plan exercises with no work set logged yet
+    (the next exercise, a superset partner): its last work weight from the newest finished
+    workout, else the plan target. Without this a prefill for an exercise the owner has not
+    started yet was always dropped."""
+    ref = _reference_weights(workout)
+    program = await Program.get(workout.program_id) if workout.program_id else None
+    for pe in context._plan_exercises(program, workout.program_version):
+        eid = pe.exercise_id
+        if eid in ref:
+            continue
+        last = await Workout.find_one(
+            {"user_id": user_id, "completed_at": {"$ne": None}, "sets.exercise_id": eid, "_id": {"$ne": workout.id}},
+            sort=[("completed_at", -1)],
+        )
+        weights = [
+            s.weight_kg
+            for s in sorted(last.sets, key=lambda s: s.logged_at)
+            if s.exercise_id == eid and not s.is_warmup and s.weight_kg is not None
+        ] if last else []
+        if weights:
+            ref[eid] = weights[-1]
+            continue
+        targets = [ps.target_weight_kg for ps in pe.sets if not ps.is_warmup and ps.target_weight_kg is not None]
+        if targets:
+            ref[eid] = targets[-1]
+    return ref
+
+
 def _clean_action(raw, ref: dict[str, float]) -> PrefillAction | None:
     """Keep a prefill action only if it targets a known exercise with a sane number."""
     if not isinstance(raw, dict) or raw.get("type") != "prefill":
@@ -144,6 +176,9 @@ def _parse_say(data: dict, ref: dict[str, float], kind_override: str | None = No
     for opt in (data.get("options") or [])[:2]:
         if isinstance(opt, dict) and isinstance(opt.get("label"), str) and opt["label"].strip():
             options.append(CoachOption(label=opt["label"].strip()[:60], action=_clean_action(opt.get("action"), ref)))
+    if kind_override == "reply":
+        # An answer to a free-text reply is not a question: keep only actionable prefill buttons.
+        return "reply", text, [o for o in options if o.action][:2]
     if kind == "question" and len(options) != 2:
         kind, options = "tip", []  # a question needs both buttons, otherwise it is just a tip
     if kind == "tip":
@@ -198,7 +233,7 @@ async def coach_tip(
     if result.data is None:
         await _log_call(current_user, "tip", "error", workout_id=workout_id, result=result)
         return _no_content("error")
-    parsed = _parse_say(result.data, _reference_weights(workout))
+    parsed = _parse_say(result.data, await _reference_weights_with_history(workout, current_user.id))
     if parsed is None:
         await _log_call(current_user, "tip", "silent", workout_id=workout_id, result=result)
         return _no_content("silent")
@@ -290,7 +325,7 @@ async def _coach_answer_text(question: CoachMessage, owner_reply: CoachMessage, 
     if result.data is None:
         await _log_call(user, "reply", "error", workout_id=workout.id, result=result)
         return None
-    parsed = _parse_say(result.data, _reference_weights(workout), kind_override="reply")
+    parsed = _parse_say(result.data, await _reference_weights_with_history(workout, user.id), kind_override="reply")
     if parsed is None:
         await _log_call(user, "reply", "silent", workout_id=workout.id, result=result)
         return None
@@ -330,7 +365,7 @@ async def create_review(workout_id: str, current_user: User = Depends(get_curren
 
     ctx = await context.build_review_context(workout, current_user.id)
     result = await llm.generate(
-        prompts.SYSTEM_PROMPT + prompts.REVIEW_PROMPT_ADDENDUM, _dump(ctx), prompts.REVIEW_TOOL, max_tokens=800
+        prompts.SYSTEM_PROMPT + prompts.REVIEW_PROMPT_ADDENDUM, _dump(ctx), prompts.REVIEW_TOOL, max_tokens=REVIEW_MAX_TOKENS
     )
     if result.data is None:
         await _log_call(current_user, "review", "error", workout_id=workout_id, result=result)

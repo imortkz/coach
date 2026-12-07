@@ -33,7 +33,7 @@ class FakeLLM:
             self.queue.append(llm.LLMResult(data=data, usage=usage, duration_ms=5))
 
     async def __call__(self, system, user_text, tool, max_tokens=600):
-        self.calls.append({"system": system, "ctx": json.loads(user_text), "tool": tool["name"]})
+        self.calls.append({"system": system, "ctx": json.loads(user_text), "tool": tool["name"], "max_tokens": max_tokens})
         if self.queue:
             return self.queue.pop(0)
         return llm.LLMResult(data=None, usage=Usage(), error_type="TimeoutError")
@@ -206,6 +206,33 @@ class TestTip:
         assert body["options"][0]["action"] == {"type": "prefill", "exercise_id": bench.id, "weight_kg": 57.5, "reps": 6}
         assert body["options"][1]["action"] is None  # absurd weight dropped, label kept
 
+    async def test_prefill_for_plan_exercise_not_started_yet(self, client, fake_llm, workout, bench, curl, test_user):
+        """The next exercise has no logged set: its anchor comes from history (else the plan target)."""
+        past = Workout(user_id=test_user.id, program_id=workout.program_id, started_at=datetime.now(timezone.utc) - timedelta(days=3),
+                       completed_at=datetime.now(timezone.utc) - timedelta(days=3), sets=[_ws(curl, 1, 12.0, 10)])
+        await past.insert()
+        fake_llm.push({
+            "silent": False, "kind": "question", "text": "Curls next?",
+            "options": [
+                {"label": "Same", "action": {"type": "prefill", "exercise_id": curl.id, "weight_kg": 12.0, "reps": 10}},
+                {"label": "Way more", "action": {"type": "prefill", "exercise_id": curl.id, "weight_kg": 40.0}},
+            ],
+        })
+        body = (await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))).json()
+        assert body["options"][0]["action"] == {"type": "prefill", "exercise_id": curl.id, "weight_kg": 12.0, "reps": 10}
+        assert body["options"][1]["action"] is None  # 40 kg is far from the 12 kg anchor
+
+    async def test_prefill_anchor_falls_back_to_plan_target(self, client, fake_llm, workout, bench, curl):
+        fake_llm.push({
+            "silent": False, "kind": "question", "text": "Curls next?",
+            "options": [
+                {"label": "Plan", "action": {"type": "prefill", "exercise_id": curl.id, "weight_kg": 60.0, "reps": 8}},
+                {"label": "Skip"},
+            ],
+        })
+        body = (await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))).json()
+        assert body["options"][0]["action"]["weight_kg"] == 60.0
+
     async def test_question_with_one_option_degrades_to_tip(self, client, fake_llm, workout, bench):
         fake_llm.push({"silent": False, "kind": "question", "text": "Ok?", "options": [{"label": "Yes"}]})
         body = (await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))).json()
@@ -363,6 +390,17 @@ class TestReply:
         msgs = (await client.get(f"/api/coach/workouts/{workout.id}/messages")).json()
         assert [m["role"] for m in msgs] == ["coach", "user", "coach"]
 
+    async def test_text_reply_keeps_only_actionable_prefill(self, client, fake_llm, workout, bench):
+        q = await self._question(client, fake_llm, workout, bench)
+        fake_llm.push({"silent": False, "kind": "tip", "text": "Then 62.5 next set.", "options": [
+            {"label": "62.5 x 8", "action": {"type": "prefill", "exercise_id": bench.id, "weight_kg": 62.5, "reps": 8}},
+            {"label": "no action"},
+        ]})
+        body = (await client.post(f"/api/coach/messages/{q['id']}/reply", json={"text": "easy"})).json()
+        reply = body["coach_reply"]
+        assert reply["kind"] == "reply"
+        assert reply["options"] == [{"label": "62.5 x 8", "action": {"type": "prefill", "exercise_id": bench.id, "weight_kg": 62.5, "reps": 8}}]
+
     async def test_text_reply_silent_coach(self, client, fake_llm, workout, bench):
         q = await self._question(client, fake_llm, workout, bench)
         fake_llm.push({"silent": True})
@@ -405,6 +443,13 @@ class TestReview:
         ctx = fake_llm.calls[0]["ctx"]
         assert "rule_based_next_time" in ctx and ctx["duration_min"] == 10
         assert "POST-WORKOUT REVIEW" in fake_llm.calls[0]["system"]
+
+    async def test_review_has_room_for_thinking(self, client, fake_llm, done):
+        """Sonnet 5.5 adaptive thinking cut 9/12 real reviews at 800 tokens."""
+        from app.coach.routes import REVIEW_MAX_TOKENS
+        fake_llm.push(self.REVIEW)
+        await client.post(f"/api/coach/workouts/{done.id}/review")
+        assert fake_llm.calls[0]["max_tokens"] == REVIEW_MAX_TOKENS >= 2500
 
     async def test_review_requires_finished_workout(self, client, fake_llm, workout):
         assert (await client.post(f"/api/coach/workouts/{workout.id}/review")).status_code == 409
@@ -608,6 +653,17 @@ class TestLLMWrapper:
         monkeypatch.setattr(llm, "_get_client", lambda: fake)
         r = await llm.generate("S", "{}", TIP_TOOL)
         assert r.data is None and r.error_type == "InvalidResponse"
+
+    async def test_cut_off_answer_is_max_tokens(self, monkeypatch):
+        monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")
+        from app.coach.prompts import REVIEW_TOOL
+
+        resp = SimpleNamespace(content=[SimpleNamespace(type="text", text='{"bullets": [')], usage=SimpleNamespace(),
+                               stop_reason="max_tokens")
+        fake, _ = self._client(lambda: resp)
+        monkeypatch.setattr(llm, "_get_client", lambda: fake)
+        r = await llm.generate("S", "{}", REVIEW_TOOL)
+        assert r.data is None and r.error_type == "MaxTokens"
 
     async def test_errors_and_timeouts_report_error_type(self, monkeypatch):
         monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-key")

@@ -182,6 +182,30 @@ describe('answers', () => {
     expect(coach.coachReply?.text).toBe('Then hold 75 and skip the last set.')
   })
 
+  it('a prefill button under the coach reply fills the next set once, without an API call', async () => {
+    const api = mockApi({
+      ...routes,
+      'POST /api/coach/messages/m1/reply': () => json({
+        reply: { role: 'user', text: 'easy' },
+        coach_reply: {
+          id: 'm3', role: 'coach', kind: 'reply', text: 'Then 82.5 next set.',
+          options: [{ label: '82.5 x 10', action: { type: 'prefill', exercise_id: 'bench', weight_kg: 82.5, reps: 10 } }],
+        },
+      }),
+    })
+    const coach = useCoachStore()
+    await coach.requestTip(TIP_ARGS)
+    await coach.replyText('easy')
+    const calls = api.calls.length
+    coach.applyReplyOption(0)
+    coach.applyReplyOption(0)
+    expect(coach.replyChoice).toBe(0)
+    expect(useWorkoutsStore().draftOverrides).toEqual({ bench: { weight_kg: 82.5, reps: 10 } })
+    expect(api.calls.length).toBe(calls)
+    coach.resetTip()
+    expect(coach.replyChoice).toBeNull()
+  })
+
   it('a silent coach (coach_reply null) leaves only the user line', async () => {
     mockApi({ ...routes, 'POST /api/coach/messages/m1/reply': () => json({ reply: { text: 'ok' }, coach_reply: null }) })
     const coach = useCoachStore()
