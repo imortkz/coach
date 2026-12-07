@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -40,6 +41,14 @@ COACH_SPEECH_KINDS = ["tip", "question", "reply"]
 
 
 OUTCOME_HEADER = "X-Coach-Outcome"
+
+# Sonnet 5.5 occasionally leaks a JSON/token fragment after the last sentence
+# ("...пойдёт.moved", "...17.5.}"): seen in 3 of ~180 answers. Cut it off.
+_TAIL_JUNK = re.compile(r"(?<=[.!?…])\s*(?:[A-Za-z]+|[}\]\"]+)\s*$")
+
+
+def _clean_text(text: str) -> str:
+    return _TAIL_JUNK.sub("", text.strip()).strip()
 
 
 def _no_content(outcome: str) -> Response:
@@ -170,7 +179,11 @@ def _parse_say(data: dict, ref: dict[str, float], kind_override: str | None = No
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
         return None
-    text = text.strip()[:MAX_TEXT_CHARS]
+    text = _clean_text(text)[:MAX_TEXT_CHARS]
+    if not text:
+        return None
+    if data.get("kind") == "ack" and kind_override is None:
+        return "ack", text, []  # a quiet "on plan" line: no buttons
     kind = data.get("kind") if data.get("kind") in ("tip", "question") else "tip"
     options: list[CoachOption] = []
     for opt in (data.get("options") or [])[:2]:
@@ -249,7 +262,7 @@ async def coach_tip(
         usage=result.usage,
     )
     await message.insert()
-    await _log_call(current_user, "tip", "said", workout_id=workout_id, result=result)
+    await _log_call(current_user, "tip", "ack" if kind == "ack" else "said", workout_id=workout_id, result=result)
     return _msg_read(message)
 
 
@@ -373,7 +386,7 @@ async def create_review(workout_id: str, current_user: User = Depends(get_curren
     bullets = []
     for b in result.data.get("bullets") or []:
         if isinstance(b, dict) and b.get("type") in ("good", "warn", "next") and isinstance(b.get("text"), str) and b["text"].strip():
-            bullets.append(ReviewBullet(type=b["type"], text=b["text"].strip()[:MAX_BULLET_CHARS]))
+            bullets.append(ReviewBullet(type=b["type"], text=_clean_text(b["text"])[:MAX_BULLET_CHARS]))
     bullets = bullets[:4]
     if len(bullets) < 2:
         await _log_call(current_user, "review", "silent", workout_id=workout_id, result=result)
@@ -504,7 +517,7 @@ async def coach_usage(days: int = Query(30, ge=1, le=365), current_user: User = 
     calls = await CoachCall.find({"user_id": current_user.id, "created_at": {"$gte": since}}).to_list()
     for c in calls:
         add_outcome(c.outcome, c.usage)
-        if c.outcome in ("said", "silent", "error"):
+        if c.outcome in ("said", "ack", "silent", "error"):
             add_usage(c.endpoint, c.usage)
 
     # Legacy rows from before CoachCall: only those older than the first CoachCall.

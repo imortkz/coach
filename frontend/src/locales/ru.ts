@@ -272,6 +272,7 @@ export default {
     label: 'ТРЕНЕР',
     label_question: 'ТРЕНЕР · ВОПРОС',
     thinking: 'Тренер думает…',
+    ack_prefix: 'Тренер',
     note_silent: 'Тренер: замечаний нет',
     note_error: 'Тренер сейчас недоступен',
     note_limit: 'Тренер: лимит советов на тренировку',

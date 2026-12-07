@@ -94,6 +94,18 @@ describe('ActiveWorkout with the coach off on the server', () => {
     wrapper.unmount()
   })
 
+  it('shows an "on plan" ack as a quiet line, not as a card', async () => {
+    const { wrapper } = await mountWorkout(routes({
+      'GET /api/coach/status': () => json({ enabled: true }),
+      'POST /api/coach/workouts/w1/tip': () => json({ ...TIP, kind: 'ack', text: 'RPE 8 fits the plan, same weight next set.' }),
+    }))
+    await logSet(wrapper)
+    expect(find(wrapper, 'coach-ack').text()).toBe('Coach: RPE 8 fits the plan, same weight next set.')
+    expect(find(wrapper, 'coach-card').exists()).toBe(false)
+    expect(find(wrapper, 'coach-thinking').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows no line at all for a disabled 204', async () => {
     const { wrapper } = await mountWorkout(routes({
       'GET /api/coach/status': () => json({ enabled: true }),
