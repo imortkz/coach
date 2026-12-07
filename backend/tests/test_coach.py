@@ -186,6 +186,34 @@ class TestTip:
         assert codes == [200, 200, 204]
         assert len(fake_llm.calls) == 2  # no model call once the limit is hit
 
+    async def test_ack_is_saved_quietly_and_does_not_use_the_limit(self, client, fake_llm, workout, bench, monkeypatch):
+        monkeypatch.setattr(config, "COACH_MAX_TIPS_PER_WORKOUT", 1)
+        for i in range(3):
+            workout.sets.append(_ws(bench, 3 + i, 60.0, 8))
+        await workout.save()
+        fake_llm.push({"silent": False, "kind": "ack", "text": "RPE 7 fits the plan, keep 60.",
+                       "options": [{"label": "x", "action": {"type": "prefill", "exercise_id": bench.id, "weight_kg": 60.0}}]})
+        fake_llm.push({"silent": False, "kind": "ack", "text": "Same weight next set."})
+        fake_llm.push({**SAY, "text": "Drop to 57.5."})
+        bodies = []
+        for i in range(3):
+            r = await client.post(f"/api/coach/workouts/{workout.id}/tip",
+                                  json={"exercise_id": bench.id, "last_set_id": workout.sets[2 + i].id})
+            bodies.append(r.json())
+        assert [b["kind"] for b in bodies] == ["ack", "ack", "tip"]  # two acks did not exhaust a limit of 1
+        assert bodies[0]["options"] == []
+        assert fake_llm.calls[2]["ctx"]["tips_used"] == 0
+        assert [m["kind"] for m in fake_llm.calls[2]["ctx"]["coach_messages_this_workout"]] == ["ack", "ack"]
+        outcomes = [c.outcome for c in await CoachCall.find_all().to_list()]
+        assert outcomes.count("ack") == 2 and outcomes.count("said") == 1
+
+    def test_leaked_tail_is_cut(self):
+        from app.coach.routes import _clean_text
+        assert _clean_text("Возьми 6 кг и посмотри, как пойдёт.moved") == "Возьми 6 кг и посмотри, как пойдёт."
+        assert _clean_text("Начни с 15 кг, а не с 17.5.}") == "Начни с 15 кг, а не с 17.5."
+        assert _clean_text("Keep 60 kg. Next set same.") == "Keep 60 kg. Next set same."  # English text untouched
+        assert _clean_text("Держи 40 кг на RPE 8") == "Держи 40 кг на RPE 8"
+
     async def test_api_error_is_204_and_workout_intact(self, client, fake_llm, workout, bench):
         fake_llm.push(None)  # generate() reports any API failure/timeout as data=None
         r = await client.post(f"/api/coach/workouts/{workout.id}/tip", json=tip_req(workout, bench))
@@ -311,7 +339,7 @@ class TestContext:
         assert ctx["workout_sets_so_far"][1].startswith(f"{focus['ex']}#2 60x6@10")
         assert any("shoulder" in m["text"] for m in ctx["coach_messages_this_workout"])
         assert ctx["exercises"][ctx["plan"][0]["ex"]]["name"] == "Bench Press"
-        assert "SILENCE IS THE DEFAULT" in call["system"]
+        assert "NEXT SET" in call["system"] and 'kind "ack"' in call["system"]
 
     async def test_assisted_exercise_flag(self, client, fake_llm, test_user, assisted):
         p = Program(user_id=test_user.id, name="Pull", exercises=[_pe(assisted, 1)])
@@ -341,6 +369,32 @@ class TestContext:
         assert {refs[e["ex"]]["id"] for e in focus["exercises"]} == {bench.id, curl.id}
         assert [refs[e["ex"]]["increment_kg"] for e in focus["exercises"] if refs[e["ex"]]["id"] == curl.id] == [2.0]
         assert all(refs[e["ex"]]["superset_group"] == "A" for e in focus["exercises"])
+
+    async def test_next_set_alternates_within_a_superset(self, client, fake_llm, test_user, bench, curl):
+        three = [ProgramSet(set_number=n, target_reps=8) for n in (1, 2, 3)]
+        p = Program(user_id=test_user.id, name="Arms", exercises=[
+            ProgramExercise(exercise_id=bench.id, exercise_name=bench.name, superset_group="A", order=1, sets=three),
+            ProgramExercise(exercise_id=curl.id, exercise_name=curl.name, superset_group="A", order=2, sets=three),
+        ])
+        await p.insert()
+        now = datetime.now(timezone.utc)
+        w = Workout(user_id=test_user.id, program_id=p.id, program_version=1, sets=[
+            _ws(bench, 1, 60.0, 8, group="A", at=now - timedelta(minutes=5)),
+            _ws(curl, 1, 14.0, 10, group="A", at=now - timedelta(minutes=4)),
+            _ws(bench, 2, 60.0, 8, group="A", at=now - timedelta(minutes=2)),
+        ])
+        await w.insert()
+        fake_llm.push({"silent": True})
+        await client.post(f"/api/coach/workouts/{w.id}/tip", json={"superset_group": "A", "last_set_id": w.sets[-1].id})
+        ctx = fake_llm.calls[0]["ctx"]
+        assert ctx["exercises"][ctx["next_set"]["ex"]]["id"] == curl.id and ctx["next_set"]["set"] == 2
+        # round complete -> the first member opens the next round
+        w.sets.append(_ws(curl, 2, 14.0, 10, group="A"))
+        await w.save()
+        fake_llm.push({"silent": True})
+        await client.post(f"/api/coach/workouts/{w.id}/tip", json={"superset_group": "A", "last_set_id": w.sets[-1].id})
+        ctx = fake_llm.calls[1]["ctx"]
+        assert ctx["exercises"][ctx["next_set"]["ex"]]["id"] == bench.id and ctx["next_set"]["set"] == 3
 
     async def test_old_program_version_plan_is_used(self, client, fake_llm, test_user, bench, workout, program):
         from app.programs.models import ProgramVersion

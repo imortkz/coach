@@ -159,7 +159,7 @@ export interface CoachMessage {
   id: string
   workout_id: string | null
   program_id: string | null
-  kind: 'pre_workout' | 'tip' | 'question' | 'review' | 'reply'
+  kind: 'pre_workout' | 'tip' | 'question' | 'review' | 'reply' | 'ack'
   role: 'coach' | 'user'
   text: string
   options: CoachOption[]

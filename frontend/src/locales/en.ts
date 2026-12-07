@@ -272,6 +272,7 @@ export default {
     label: 'COACH',
     label_question: 'COACH · QUESTION',
     thinking: 'Coach is thinking…',
+    ack_prefix: 'Coach',
     note_silent: 'Coach: no notes',
     note_error: 'Coach unavailable right now',
     note_limit: 'Coach: tip limit for this workout reached',

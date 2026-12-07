@@ -8,7 +8,8 @@ from beanie import Document
 from pydantic import BaseModel, Field
 from pymongo import ASCENDING, IndexModel
 
-MessageKind = Literal["pre_workout", "tip", "question", "review", "reply"]
+# ack = "the set went as planned" line: shown quietly, never counts against the tip limit.
+MessageKind = Literal["pre_workout", "tip", "question", "review", "reply", "ack"]
 MessageRole = Literal["coach", "user"]
 Feel = Literal["drained", "ok", "more"]
 
@@ -82,7 +83,7 @@ class CoachReview(Document):
 
 
 CallEndpoint = Literal["tip", "reply", "review", "pre_workout"]
-CallOutcome = Literal["said", "silent", "error", "limit", "disabled", "cached"]
+CallOutcome = Literal["said", "ack", "silent", "error", "limit", "disabled", "cached"]
 
 
 class CoachCall(Document):

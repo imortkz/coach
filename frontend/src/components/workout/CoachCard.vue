@@ -55,8 +55,17 @@ function send() {
     {{ t(`coach.note_${coach.tipNote}`) }}
   </div>
 
+  <!-- "On plan" line: quiet, no card, so a real tip still stands out; not repeated on the focus screen -->
+  <p
+    v-else-if="coach.showTip && message?.kind === 'ack' && !compact"
+    data-testid="coach-ack"
+    class="text-center text-[13px] leading-snug text-mu px-2"
+  >
+    {{ t('coach.ack_prefix') }}: {{ message.text }}
+  </p>
+
   <div
-    v-else-if="coach.showTip && message"
+    v-else-if="coach.showTip && message && message.kind !== 'ack'"
     data-testid="coach-card"
     :data-variant="variant"
     :class="[

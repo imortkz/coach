@@ -252,6 +252,18 @@ def focus_exercise_ids(workout: Workout, program: Program | None, exercise_id: s
     return ids
 
 
+def _next_set(workout: Workout, program: Program | None, focus_ids: list[str]) -> tuple[str, int] | None:
+    """The set the owner does next within the focus (a superset alternates: the member with
+    the fewest logged sets goes next, plan order breaks ties). None once the plan is done."""
+    plan = {pe.exercise_id: pe for pe in _plan_exercises(program, workout.program_version)}
+    done = {eid: sum(1 for s in workout.sets if s.exercise_id == eid) for eid in focus_ids}
+    open_ids = [eid for eid in focus_ids if eid not in plan or done[eid] < len(plan[eid].sets)]
+    if not open_ids:
+        return None
+    eid = min(open_ids, key=lambda e: (done[e], focus_ids.index(e)))
+    return eid, done[eid] + 1
+
+
 async def build_tip_context(workout: Workout, user_id: str, last_set_id: str, exercise_id: str | None, superset_group: str | None) -> dict:
     refs = Refs()
     ctx = await _base(workout, user_id, refs)
@@ -282,7 +294,12 @@ async def build_tip_context(workout: Workout, user_id: str, last_set_id: str, ex
         other[refs[s.exercise_id]] = f"{len(work)} sets, top {_set_str(top)}" if top else "warmup only"
     if other:
         ctx["other_done"] = other
-    ctx["tips_used"] = sum(1 for m in ctx["coach_messages_this_workout"] if m["role"] == "coach")
+    ctx["tips_used"] = sum(
+        1 for m in ctx["coach_messages_this_workout"] if m["role"] == "coach" and m["kind"] != "ack"
+    )
+    nxt = _next_set(workout, program, focus_ids)
+    if nxt:
+        ctx["next_set"] = {"ex": refs[nxt[0]], "set": nxt[1]}
     return _finish(ctx, refs)
 
 
