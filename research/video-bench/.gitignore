@@ -1,0 +1,20 @@
+# Never commit videos, outputs, virtualenvs, or downloaded model weights
+videos/*
+!videos/.gitkeep
+out/*
+!out/.gitkeep
+.venv/
+models/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Extra safeguard against accidental media commits anywhere in video-bench
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.mkv
+*.avi
+*.webm
+*.m4v
