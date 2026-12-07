@@ -37,6 +37,8 @@ import numpy as np
 import pandas as pd
 from mediapipe.tasks.python import BaseOptions, vision
 
+from active_set import detect_active_set
+
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
     "pose_landmarker_full/float16/latest/pose_landmarker_full.task"
@@ -628,6 +630,40 @@ def detect_reps_state_machine(
     return candidates
 
 
+def _recompute_bbox_norm(df: pd.DataFrame) -> list[float] | None:
+    """Recompute 5th/95th-percentile normalized athlete bbox on a cropped DataFrame."""
+    bbox_list: list[tuple[float, float, float, float]] = []
+    x_cols = [f"{name}_x" for name in LANDMARK_NAMES]
+    y_cols = [f"{name}_y" for name in LANDMARK_NAMES]
+    v_cols = [f"{name}_vis" for name in LANDMARK_NAMES]
+    xs_mat = df[x_cols].to_numpy(dtype=np.float64)
+    ys_mat = df[y_cols].to_numpy(dtype=np.float64)
+    vs_mat = df[v_cols].to_numpy(dtype=np.float64)
+    det = df["pose_detected"].to_numpy() == 1
+    for i in range(len(df)):
+        if not det[i]:
+            continue
+        m = (vs_mat[i] >= 0.5) & (xs_mat[i] >= 0.0) & (xs_mat[i] <= 1.0) & (ys_mat[i] >= 0.0) & (ys_mat[i] <= 1.0)
+        if int(np.sum(m)) >= 6:
+            bbox_list.append(
+                (
+                    max(0.0, float(np.min(xs_mat[i, m]))),
+                    max(0.0, float(np.min(ys_mat[i, m]))),
+                    min(1.0, float(np.max(xs_mat[i, m]))),
+                    min(1.0, float(np.max(ys_mat[i, m]))),
+                )
+            )
+    if not bbox_list:
+        return None
+    arr = np.array(bbox_list)
+    return [
+        round(float(np.percentile(arr[:, 0], 5)), 4),
+        round(float(np.percentile(arr[:, 1], 5)), 4),
+        round(float(np.percentile(arr[:, 2], 95)), 4),
+        round(float(np.percentile(arr[:, 3], 95)), 4),
+    ]
+
+
 def analyze_pose(
     video_path: Path,
     exercise: str,
@@ -638,15 +674,16 @@ def analyze_pose(
     signal_override: str | None = None,
     concentric_dir_override: int | None = None,
     side_arg: str = "auto",
+    auto_crop: bool = False,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     df, meta = extract_landmarks(video_path, model_path, start_s=start_s, end_s=end_s)
 
     stem = video_path.stem
     csv_path = out_dir / f"{stem}_landmarks.csv"
-    df.to_csv(csv_path, index=False)
 
     if len(df) < 5 or meta["pose_detected_ratio"] < 0.05:
+        df.to_csv(csv_path, index=False)
         report = {
             "video": meta,
             "exercise": exercise,
@@ -660,16 +697,68 @@ def analyze_pose(
     fps = meta["fps"]
     width = meta["width"]
     height = meta["height"]
-    time_s = df["time_s"].to_numpy(dtype=np.float64)
-    frames = df["frame"].to_numpy(dtype=int)
-
-    geom = estimate_torso_and_angle(df, width, height)
-    torso_px = geom["torso_length_px"]
 
     ex_key = exercise.lower().strip()
     if ex_key not in EXERCISES:
         raise ValueError(f"Unknown exercise '{exercise}'. Choose from: {sorted(EXERCISES.keys())}")
     spec = EXERCISES[ex_key]
+
+    crop_info: dict[str, Any] | None = None
+    if auto_crop:
+        geom_full = estimate_torso_and_angle(df, width, height)
+        torso_full = geom_full["torso_length_px"]
+        if spec.signal == "auto" and signal_override is None:
+            sig_name_full, tracked_joint_full, conc_dir_full, min_rom_full = auto_select_signal(
+                df, width, height, torso_full, fps
+            )
+        else:
+            sig_name_full = signal_override or spec.signal
+            tracked_joint_full = spec.tracked_joint
+            conc_dir_full = (
+                concentric_dir_override if concentric_dir_override is not None else spec.concentric_dir
+            )
+            min_rom_full = spec.min_abs_rom
+
+        side_full = choose_side(df, tracked_joint_full, side_arg)
+        sig_raw_full, sig_vis_full, _, _ = build_signal(
+            df, sig_name_full, side_full, width, height, torso_full
+        )
+        smooth_win_full = max(5, int(round(fps * 0.24)) | 1)
+        sig_conc_full = savgol_smooth(interp_nan(sig_raw_full), smooth_win_full, polyorder=2) * float(
+            conc_dir_full
+        )
+
+        crop_info = detect_active_set(
+            df=df,
+            sig_conc=sig_conc_full,
+            sig_vis=sig_vis_full,
+            width=width,
+            height=height,
+            fps=fps,
+            torso_px=torso_full,
+            min_abs_rom=min_rom_full,
+        )
+        c_start = int(crop_info["start_idx"])
+        c_end = int(crop_info["end_idx"])
+        if crop_info.get("applied") and c_end > c_start:
+            df = df.iloc[c_start : c_end + 1].reset_index(drop=True)
+            meta = dict(meta)
+            meta["analyzed_frames"] = len(df)
+            meta["analyzed_start_s"] = round(float(df["time_s"].iloc[0]), 3)
+            meta["analyzed_end_s"] = round(float(df["time_s"].iloc[-1]), 3)
+            meta["pose_detected_ratio"] = round(float(df["pose_detected"].mean()), 4)
+            meta["mean_visibility_all"] = round(float(df["mean_visibility"].mean()), 4)
+            new_bbox = _recompute_bbox_norm(df)
+            if new_bbox is not None:
+                meta["person_bbox_norm"] = new_bbox
+
+    df.to_csv(csv_path, index=False)
+
+    time_s = df["time_s"].to_numpy(dtype=np.float64)
+    frames = df["frame"].to_numpy(dtype=int)
+
+    geom = estimate_torso_and_angle(df, width, height)
+    torso_px = geom["torso_length_px"]
 
     if spec.signal == "auto" and signal_override is None:
         sig_name, tracked_joint, conc_dir, min_abs_rom = auto_select_signal(
@@ -997,6 +1086,7 @@ def analyze_pose(
             "side": side,
             "concentric_dir": conc_dir,
             "min_abs_rom": min_abs_rom,
+            "auto_crop": auto_crop,
         },
         "visibility": vis_summary,
         "jitter": jitter,
@@ -1008,6 +1098,8 @@ def analyze_pose(
             "json": str(out_dir / f"{stem}_pose.json"),
         },
     }
+    if crop_info is not None:
+        report["auto_crop"] = crop_info
 
     json_path = out_dir / f"{stem}_pose.json"
     json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -1064,10 +1156,14 @@ def render_plot(
         for sp in r["sticking_points"]:
             ax1.axvspan(sp["start_s"], sp["end_s"], color="#ff7f0e", alpha=0.45)
 
+    crop_tag = ""
+    if report.get("auto_crop"):
+        ac = report["auto_crop"]
+        crop_tag = f" | crop={ac['start_s']:.1f}-{ac['end_s']:.1f}s ({ac['confidence']})"
     ax1.set_title(
         f"{report['video']['file']} | ex={cfg['exercise']} ({cfg['signal']}, side={cfg['side']}) | "
         f"reps={tel['detected_reps']} | v_loss(1->N)={tel['velocity_loss_first_to_last_pct']}% | "
-        f"angle={tel['camera_angle']} | backlight={tel['backlight_warning']}"
+        f"angle={tel['camera_angle']} | backlight={tel['backlight_warning']}{crop_tag}"
     )
     ax1.set_ylabel(f"Signal ({sig_unit})")
     ax1.grid(True, alpha=0.25)
@@ -1147,6 +1243,11 @@ def main() -> int:
     parser.add_argument("--start", type=float, default=None, help="Optional analysis start (s)")
     parser.add_argument("--end", type=float, default=None, help="Optional analysis end (s)")
     parser.add_argument(
+        "--auto-crop",
+        action="store_true",
+        help="Automatically detect active working set [start_s, end_s] from landmark signals (default: off)",
+    )
+    parser.add_argument(
         "--signal",
         type=str,
         default=None,
@@ -1210,6 +1311,7 @@ def main() -> int:
         signal_override=args.signal,
         concentric_dir_override=args.concentric_dir,
         side_arg=args.side,
+        auto_crop=args.auto_crop,
     )
     summary = {
         "file": report["video"]["file"],
@@ -1217,6 +1319,7 @@ def main() -> int:
         "signal": report["config"]["signal"],
         "detected_reps": report["telemetry"]["detected_reps"],
         "velocity_loss_first_to_last_pct": report["telemetry"]["velocity_loss_first_to_last_pct"],
+        "velocity_loss_best_to_last_pct": report["telemetry"]["velocity_loss_best_to_last_pct"],
         "sticking_reps": report["telemetry"]["sticking_reps"],
         "static_jitter_std_px": report["jitter"]["static_jitter_std_px"],
         "mean_visibility": report["visibility"]["mean_all"],
@@ -1224,6 +1327,14 @@ def main() -> int:
         "backlight_warning": report["telemetry"]["backlight_warning"],
         "artifacts": report["artifacts"],
     }
+    if report.get("auto_crop"):
+        ac = report["auto_crop"]
+        summary["auto_crop"] = {
+            "start_s": ac["start_s"],
+            "end_s": ac["end_s"],
+            "confidence": ac["confidence"],
+            "confidence_score": ac["confidence_score"],
+        }
     print(json.dumps(summary, indent=2))
     return 0
 
